@@ -1,8 +1,14 @@
 ---
-- name: Check that the role only installs or upgrades packages
+- name: Check that the packages are installed or upgraded within the series
   ansible.builtin.assert:
-    that: mongodb_pkg_state in ['present', 'latest']
-    fail_msg: Set mongodb_pkg_state to present or latest. The role does not remove MongoDB.
+    that:
+      - mongodb_pkg_state in ['present', 'latest']
+      - >-
+        not mongodb_pkg_version
+        or mongodb_pkg_version | string is match((mongodb_series | string | regex_escape) ~ '\.')
+    fail_msg: >-
+      Set mongodb_pkg_state to present or latest, and mongodb_pkg_version to a version of
+      mongodb_series or to nothing. The role does not remove MongoDB or move it to another series.
 
 - name: Look up the installed MongoDB version
   ansible.builtin.command:
@@ -28,33 +34,11 @@
 
 - name: Look for other MongoDB package sources
   ansible.builtin.command:
-    argv:
-      - find
-      - -L
-      - /etc/apt
-      - -maxdepth
-      - '2'
-      - (
-      - -path
-      - /etc/apt/sources.list
-      - -o
-      - -path
-      - /etc/apt/sources.list.d/*.list
-      - -o
-      - -path
-      - /etc/apt/sources.list.d/*.sources
-      - )
-      - -type
-      - f
-      - '!'
-      - -name
-      - ansible-role-mongodb.sources
-      - -exec
-      - sed
-      - -n
-      - '/^[^#]*mongodb-org\//F'
-      - '{}'
-      - +
+    cmd: >-
+      find -L /etc/apt -maxdepth 2 -type f ! -name ansible-role-mongodb.sources
+      ( -path /etc/apt/sources.list -o -path '/etc/apt/sources.list.d/*.list'
+      -o -path '/etc/apt/sources.list.d/*.sources' )
+      -exec sed -n '/^[^#]*repo\.mongodb\.org/F' {} +
   register: __mongodb_other_sources
   changed_when: false
   check_mode: false
@@ -71,7 +55,7 @@
     name: ansible-role-mongodb
     types: deb
     uris: "https://repo.mongodb.org/apt/{{ ansible_facts['distribution'] | lower }}"
-    suites: "{{ ansible_facts['distribution_release'] }}/mongodb-org/{{ mongodb_series }}"
+    suites: '{{ __mongodb_suite }}'
     components: "{{ 'multiverse' if ansible_facts['distribution'] == 'Ubuntu' else 'main' }}"
     signed_by: '{{ mongodb_apt_key_url }}'
     install_python_debian: true
@@ -93,3 +77,4 @@
       {{ __mongodb_packages | map('regex_replace', '$', '=' ~ mongodb_pkg_version
       if mongodb_pkg_version else '') | list }}
     state: "{{ 'present' if mongodb_pkg_version else mongodb_pkg_state }}"
+    default_release: '{{ omit if mongodb_pkg_version else __mongodb_suite }}'

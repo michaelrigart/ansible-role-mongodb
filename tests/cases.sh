@@ -124,8 +124,10 @@ done 3<<'VALUES'
 [{"clientSource": ["::1", "10.0.0.5"]}]|127.0.0.1
 [{"clientSource": ["127.0.0.1"], "serverAddress": ["::1"]}]|127.0.0.1
 VALUES
-refuse -e "$(admin '"first"')" -e mongodb_pkg_state=absent
-grep -qF 'mongodb_pkg_state' "$output" || fail 'the message does not name mongodb_pkg_state'
+for setting in mongodb_pkg_state=absent mongodb_pkg_version=8.0.16; do
+  refuse -e "$(admin '"first"')" -e "$setting"
+  grep -qF "${setting%=*}" "$output" || fail "the message for $setting does not name it"
+done
 if dpkg-query -W mongodb-org-server 2>/dev/null; then fail 'MongoDB is installed'; fi
 [[ ! -e $source_file ]] || fail 'the package source exists'
 
@@ -168,7 +170,14 @@ apply --tags package -e "$(admin '"first"')" -e mongodb_pkg_version=9.0.8
 expect 'the version' "$(versions)" 9.0.8
 expect 'the service' "$(state)" inactive
 systemctl start mongod
+mkdir /srv/other
+for package in "${packages[@]}"; do
+  printf '%s\n' "Package: $package" 'Version: 99.0.0' 'Architecture: all' 'Filename: none.deb' \
+    'Size: 1' "SHA256: $(sha256sum </dev/null | cut -d' ' -f1)" ''
+done >/srv/other/Packages
+echo 'deb [trusted=yes] file:/srv/other ./' >/etc/apt/sources.list.d/other.list
 apply --tags package -e "$(admin '"first"')" -e mongodb_pkg_state=latest
+rm /etc/apt/sources.list.d/other.list
 latest=$(versions)
 dpkg --compare-versions "$latest" gt 9.0.8 || fail "the version is $latest"
 works first 27017
@@ -267,7 +276,7 @@ expect 'the last start' "$(systemctl show mongod -p ExecMainStartTimestampMonoto
 
 begin '12: another MongoDB source'
 other_source=/etc/apt/sources.list.d/mongodb-org-9.0.list
-echo 'deb https://mirror.example/apt/other stable/mongodb-org/9.0 main' >/root/managed.list
+echo 'deb https://repo.mongodb.org/apt/other stable/mongodb-org/9.0 main' >/root/managed.list
 ln -s /root/managed.list "$other_source"
 rm "$source_file"
 refuse -e "$(admin 12345)"

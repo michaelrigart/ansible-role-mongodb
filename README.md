@@ -22,7 +22,7 @@ Role Variables
 |---|---|---|
 | `mongodb_series` | `'9.0'` | MongoDB release series to install |
 | `mongodb_apt_key_url` | `https://pgp.mongodb.com/server-9.asc` | signing key of that series |
-| `mongodb_pkg_version` | `''` | exact version of all server packages, such as `9.0.9`; when empty, a new server gets the newest of the series |
+| `mongodb_pkg_version` | `''` | exact version of all server packages, within the series, such as `9.0.9`; when empty, a new server gets the newest of the series |
 | `mongodb_pkg_state` | `present` | `present`, or `latest` to upgrade within the series |
 | `mongodb_admin_user` | see below | the admin user, or `{}` for none |
 | `mongodb_conf` | see `defaults/main.yml` | the lines of `/etc/mongod.conf`, as `key = value`; the role reads `port` and `logpath` from them |
@@ -88,9 +88,9 @@ Packages:
 - `mongodb_pkg_state` defaults to `present`, and only that and `latest` are allowed. The role does
   not remove MongoDB.
 - `mongodb_pymongo_ppa_repo` is gone. The role installs the system's own `python3-pymongo`.
-- The role stops when another file that `apt` reads names MongoDB's repository or a mirror of it,
-  such as the one from MongoDB's own instructions, because `apt` stops working when two files name
-  it. Remove that file; the role adds the source itself.
+- The role stops when another file that `apt` reads names `repo.mongodb.org`, such as the one from
+  MongoDB's own instructions, because `apt` stops working when two files name it. Remove that file;
+  the role adds the source itself.
 - The role does not remove the old 10gen source. Remove it by hand.
 - The play must gather facts.
 

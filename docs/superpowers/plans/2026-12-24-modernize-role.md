@@ -253,11 +253,10 @@ __mongodb_port: >-
   - case 10: with the right password first a run with `check_mode: true` on the role, after which
     the login still works;
   - case 12, another source: without the role's own source file, and with a link
-    `mongodb-org-9.0.list` to a file elsewhere that names `mongodb-org/9.0` on another host,
-    `refuse`; the output names the link and the role's file is still absent. With `# ` in front of
-    that line, and the line itself in `/etc/apt/sources.list.d/archive/`, `apply` with
-    `[{clientSource: [127.0.0.1]}]`, which `mongosh` then shows, and with a `/root/.mongodb.cnf`
-    whose login does not work;
+    `mongodb-org-9.0.list` to a file elsewhere that names `repo.mongodb.org`, `refuse`; the output
+    names the link and the role's file is still absent. With `# ` in front of that line, and the
+    line itself in `/etc/apt/sources.list.d/archive/`, `apply` with `[{clientSource: [127.0.0.1]}]`,
+    which `mongosh` then shows, and with a `/root/.mongodb.cnf` whose login does not work;
   - case 13, only when `/etc/os-release` says `ubuntu`: purge the MongoDB packages and remove
     `/var/lib/mongodb` and the source file. `refuse` with `mongodb_series: '8.0'` alone; `apply`
     with also `mongodb_apt_key_url: https://pgp.mongodb.com/server-8.0.asc`; `versions` is one
@@ -265,22 +264,26 @@ __mongodb_port: >-
   - case 1, before anything is installed: `refuse` for `{}`, for `[{clientSource: 127.0.0.1}]`, for
     a name, for a second restriction with `10.0.0.0/33`, for `[{clientSource: ['::1', 10.0.0.5]}]`
     and for `127.0.0.1` with `serverAddress: ['::1']`; each time the output names the key or the
-    address. Then `refuse` for `mongodb_pkg_state: absent`, and the output names that variable;
-  - case 4: the run with `mongodb_series: '8.0'` comes three times, first with the server's status
+    address. Then `refuse` for `mongodb_pkg_state: absent` and for `mongodb_pkg_version: 8.0.16`,
+    and the output names that variable;
+  - case 4: during the run with `latest`, a repository in `/srv/other` offers all packages as
+    99.0.0; the run with `mongodb_series: '8.0'` comes three times, first with the server's status
     in `/var/lib/dpkg/status` set to `config-files`, then to `half-configured`;
   - `versions` prints the status of a package that is not `installed`, and dpkg's error for a
     missing one.
 - [x] **Step 2: See case 5 fail** on the present role; the reverts in step 8 show it for the others.
 - [x] **Step 3: `tasks/package.yml`:** no service facts and no `__mongodb_was_running`. First an
-  `assert` that `mongodb_pkg_state` is `present` or `latest`. The series check passes only without a
-  server (`not-installed` or no output) or with one of the series, whatever its status; `dpkg-query`
-  may exit 0 or 1. After the series check, one command prints the files that name the repository:
-  `find -L /etc/apt -maxdepth 2`, only `/etc/apt/sources.list` and `*.list` and `*.sources` directly
-  in `/etc/apt/sources.list.d`, without the role's own file, with `-exec sed -n
-  '/^[^#]*mongodb-org\//F' {} +`. It succeeds without a match and fails when a file cannot be read.
-  Then an `assert` that it printed nothing, whose message names the files. The source is
+  `assert` that `mongodb_pkg_state` is `present` or `latest` and that `mongodb_pkg_version` is empty
+  or belongs to the series. The series check passes only without a server (`not-installed` or no
+  output) or with one of the series, whatever its status; `dpkg-query` may exit 0 or 1. After the
+  series check, one command prints the files that name the repository: `find -L /etc/apt -maxdepth
+  2`, only `/etc/apt/sources.list` and `*.list` and `*.sources` directly in
+  `/etc/apt/sources.list.d`, without the role's own file, with `-exec sed -n
+  '/^[^#]*repo\.mongodb\.org/F' {} +`. It succeeds without a match and fails when a file cannot be
+  read. Then an `assert` that it printed nothing, whose message names the files. The source is
   `ansible-role-mongodb`. After it one task refreshes the package lists, never changed; then
-  `python3-pymongo`; then the MongoDB packages. Neither refreshes again.
+  `python3-pymongo`; then the MongoDB packages. Neither refreshes again. The last one gets the suite
+  of the source as `default_release` when no version is pinned; the module cannot combine the two.
 - [x] **Step 4: `tasks/main.yml`:** before the restart, with its tags, a task that prints the files
   of `/etc/mongod.conf` and `/usr/bin/mongod` with `find -newerct <start>`, where the start is
   `systemctl show mongod --property=ActiveEnterTimestamp --value --timestamp=us+utc`, and nothing
@@ -310,10 +313,11 @@ __mongodb_port: >-
   the handler (5), the restrictions in the first user task (6), the task for the first user (12),
   the last task after it (12), the restrictions in the task without a login (7), check mode in the
   first (6), a caller's dry run ignored in the last (10), the assert on the missing key (6), the
-  check on the restrictions (1), any status but `installed` in the series check (4), the check on
-  `mongodb_pkg_state` (1), the other home directory in both tasks without a login (12, on Debian),
-  the source check (12), its `[^#]*` (12), its `-L` (12), its depth limit (12), the series in the
-  suite (13), the key variable (13), the refresh before the source (13).
+  check on the restrictions (1), any status but `installed` in the series check (4), the checks on
+  `mongodb_pkg_state` and `mongodb_pkg_version` (1), `default_release` (4), the other home directory
+  in both tasks without a login (12, on Debian), the source check (12), its `[^#]*` (12), its `-L`
+  (12), its depth limit (12), the series in the suite (13), the key variable (13), the refresh
+  before the source (13).
 - [x] **Step 9: Commit:** `Stop on another MongoDB source and restart by comparing times`.
 
 ## Finish

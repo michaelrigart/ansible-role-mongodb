@@ -94,17 +94,17 @@ admin user keeps the tag `configuration`, and the input check always runs.
 
 - **Input check.** When `mongodb_admin_user` is not empty, its `password` must not be empty, and its
   restrictions must be ones that MongoDB can read and that let the role log in. `mongodb_pkg_state`
-  must be `present` or `latest`: it now reaches the server, so another value could remove it. All of
-  this fails before anything is installed. `mongodb_admin_user: {}` still means "no admin user".
+  must be `present` or `latest`: it now reaches the server, so another value could remove it.
+  `mongodb_pkg_version` must belong to `mongodb_series`. All of this fails before anything is
+  installed. `mongodb_admin_user: {}` still means "no admin user".
 - **Series check.** When `dpkg` knows `mongodb-org-server`, and its series is not `mongodb_series`,
   the role stops before it changes the package source, and says to upgrade by hand or set the
   variable. That includes an installation that broke off halfway, and a server that was removed but
   not purged, whose data can still be there.
-- **Source check.** When another file that `apt` reads, also through a link, names MongoDB's
-  repository outside a comment, by its path `mongodb-org/`, which a mirror has too, the role stops
-  before it installs or writes anything, and names the file. MongoDB's own instructions create such
-  a file. Next to the role's source it stops every `apt` command on the server, because the two name
-  different keys, or it offers another series.
+- **Source check.** When another file that `apt` reads, also through a link, names
+  `repo.mongodb.org` outside a comment, the role stops before it installs or writes anything, and
+  names the file. MongoDB's own instructions create such a file. Next to the role's source it stops
+  every `apt` command on the server, because the two name different keys.
 - **Packages.** `deb822_repository` writes `ansible-role-mongodb.sources`, a name that no other tool
   uses, with its own signing key, for the host's distribution and release. `install_python_debian:
   true` lets it fetch the library it needs, which a minimal host lacks. Two new variables:
@@ -112,7 +112,9 @@ admin user keeps the tag `configuration`, and the input check always runs.
   `mongodb_pkg_version` and `mongodb_pkg_state` apply to every server package: `mongodb-org` and its
   `-database`, `-server`, `-mongos`, `-shell`, `-tools` and `-database-tools-extra` parts. The
   package lists are refreshed on every run, after the source is written, because a cache from before
-  the new source would miss MongoDB, and a corrected key must reach the source first.
+  the new source would miss MongoDB, and a corrected key must reach the source first. Without a
+  pinned version, `apt` prefers the release of the role's own source (`default_release`), so that a
+  mirror or another repository with a newer MongoDB cannot move the server to another series.
   `python3-pymongo` is installed only when there is an admin user.
 - **Configuration.** `mongod.conf` and the logrotate file are written as before. The log path comes
   from the `logpath = …` line in `mongodb_conf`, without a comment behind it, and otherwise is the
@@ -188,8 +190,9 @@ starts it, runs the cases inside it and removes the container. The image has no 
 `[DEPRECATION WARNING]` fails.
 
 1. **Refused settings:** without a password, and with restrictions that are no list, hold a name or
-   a wrong range, or keep out `127.0.0.1`, or with `mongodb_pkg_state: absent`, the role stops with
-   a message that says so, and no MongoDB package is installed.
+   a wrong range, or keep out `127.0.0.1`, or with `mongodb_pkg_state: absent` or a
+   `mongodb_pkg_version` of another series, the role stops with a message that says so, and no
+   MongoDB package is installed.
 2. **New server, pinned to 9.0.7:** one run gives all server packages at 9.0.7, a service that is
    running and enabled, a port open on 127.0.0.1 only, a refused command without a login, and an
    admin login with exactly the configured roles.
@@ -197,9 +200,10 @@ starts it, runs the cases inside it and removes the container. The image has no 
    succeeds. A configuration that was written without a restart, as after an interrupted run, is
    live after the next run.
 4. **Upgrades with only the tag `package`:** a stopped server goes to 9.0.8 and stays stopped. A
-   running one, with `mongodb_pkg_state: latest`, then runs a version newer than 9.0.8. With
-   `mongodb_series: '8.0'` the role stops, also when `dpkg` calls the server half-configured or
-   removed but not purged, and the server and its package source are unchanged.
+   running one, with `mongodb_pkg_state: latest`, then runs a version newer than 9.0.8 from
+   MongoDB's repository, although another repository offers 99.0.0. With `mongodb_series: '8.0'` the
+   role stops, also when `dpkg` calls the server half-configured or removed but not purged, and the
+   server and its package source are unchanged.
 5. **Another port:** MongoDB restarts on it and the same admin login works there. The `port` and
    `logpath` lines end in a comment. In the same play, a handler of the caller that was notified
    before the role is still waiting when the role ends, and the caller can notify `mongodb_restart`.
@@ -221,10 +225,10 @@ starts it, runs the cases inside it and removes the container. The image has no 
 11. **`mongodb_service_state: stopped`:** the first run stops MongoDB. A second one with a changed
     configuration succeeds, and systemd's start time of the service shows it was never started. An
     attempt to reach the admin user would fail this case, because nothing listens.
-12. **Another MongoDB source,** a mirror in a linked file: the role stops, names the file and does
-    not write its own source. With that line commented out, and a copy in a folder that `apt` does
-    not read, the run succeeds. MongoDB has no users then, so this run also creates the first one,
-    with authentication restrictions, although `~/.mongodb.cnf` holds a login that does not work.
+12. **Another MongoDB source,** in a linked file: the role stops, names the file and does not write
+    its own source. With that line commented out, and a copy in a folder that `apt` does not read,
+    the run succeeds. MongoDB has no users then, so this run also creates the first one, with
+    authentication restrictions, although `~/.mongodb.cnf` holds a login that does not work.
 13. **MongoDB 8.0, only on Ubuntu:** after MongoDB and its data are removed, a run with only the
     series set fails, and a run with both variables then gives a server of series 8.0 with a working
     admin login.
