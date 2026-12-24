@@ -1,0 +1,180 @@
+# Modernize the MongoDB role
+
+**Status:** In progress
+**Sign-off:** pending
+**Size:** about 280 lines of non-test code, added plus deleted: `tasks/`, `defaults/`, `vars/`,
+`handlers/`, `meta/`, `templates/` and one workflow, all small files that are mostly rewritten.
+Tests add about 170 lines.
+
+## Summary
+
+The role does not load on ansible-core 2.21, and even when it loads, a new server gets no admin user
+and the error is ignored. This change fixes both for Ubuntu 24.04 and Debian 13. Michael signs:
+- MongoDB 9.0 by default on both systems, with a variable to choose another series;
+- the `key = value` format of `mongodb_conf` stays;
+- no default admin password: the role stops with a message until one is set;
+- errors while creating the admin user stop the run, and a version pin pins the server too;
+- `mongodb_pymongo_ppa_repo` and the `mongodb_reload` handler go;
+- CI that lints, checks syntax and runs the role on both systems, with the dependencies below;
+- one exception to "no deprecation warnings": Python's own warning from the `cryptography` library.
+
+## Mandate
+
+- **Goal.** The role installs and configures a working MongoDB on Ubuntu 24.04 and Debian 13 with
+  current Ansible (ansible 14 / ansible-core 2.21), and keeps its other public variables.
+- **Done when.**
+  1. `tests/run.sh ubuntu:24.04` and `tests/run.sh debian:13` pass every case under Tests.
+  2. `ansible-playbook --syntax-check -i tests/inventory tests/test.yml` and `ansible-lint --strict`
+     exit 0, and neither they nor the runs of item 1 print an Ansible `[DEPRECATION WARNING]`.
+  3. A GitHub Actions workflow runs items 1 and 2 on every pull request, and is green on this one.
+  4. The README names every change listed under Changes for users.
+- **May touch.** Only `michaelrigart/ansible-role-mongodb`, on `feat/modernize`. No sibling role, no
+  forge setting.
+- **Increments.** One.
+- **Dependencies.** Each was looked up at its registry, is the intended project, and is more than
+  seven days old.
+  - The role: the `community.mongodb` collection, 1.8.1,
+    https://galaxy.ansible.com/ui/repo/published/community/mongodb/. The `ansible` package ships it.
+  - CI and tests: `ansible` 14.7.0, https://pypi.org/project/ansible/14.7.0/, and `ansible-lint`
+    26.11.1, https://pypi.org/project/ansible-lint/26.11.1/.
+  - CI: `actions/checkout` v7.0.1, https://github.com/actions/checkout/releases/tag/v7.0.1, pinned
+    to `3d3c42e5aac5ba805825da76410c181273ba90b1`, and `actions/setup-python` v7.1.0,
+    https://github.com/actions/setup-python/releases/tag/v7.1.0, pinned to
+    `6d4fd22b20465ccc0f7354476588e8df7c9ca0e0`.
+  - Tests: Docker Hub's official `ubuntu:24.04` and `debian:13`, by tag, so that the tests follow
+    each system's updates.
+- **Pre-authorised actions.** None. Pushing the branch and opening the PR are not stops.
+- **Decisions I expect to make without you.**
+  1. systemd does not start in a container on GitHub's runner: I change the container flags or how
+     the job starts it. The runs on both systems stay in CI.
+  2. A real run shows another difference caused by the current OS or Ansible: I restore the old
+     behaviour where possible, and otherwise name the change in the README.
+  3. `ansible-lint` wants a public variable or handler topic renamed: I keep the name and silence
+     that rule on that line.
+  4. GitHub refuses the PR, or Actions is off for the repository: I park that step with its command.
+
+## Current state
+
+Checked on 2026-12-24 with ansible-core 2.21, in clean `ubuntu:24.04` (arm64) and `debian:13`
+(amd64) containers unless it says "read".
+
+- `include:` is removed from Ansible. `apt_key` cannot work on Debian 13, `apt_repository` is
+  deprecated and goes in ansible-core 2.25. `state: installed` is no longer accepted.
+- A `when:` on a bare list is now an error, which hits `mongodb_logrotate_options`.
+- MongoDB publishes 8.0, 8.2, 8.3 and 9.0 for Ubuntu 24.04. For Debian 13 only 9.0 has packages, and
+  only on amd64. The key URL differs per series: `server-9.asc` and `server-8.0.asc`.
+- The package does not start or enable MongoDB (read in its install script). The role creates the
+  admin user before it starts the service, so on a new server that fails, and `ignore_errors` hides
+  it.
+- With `auth = true`, MongoDB accepts exactly one user without a login, from localhost, while none
+  exists. Every later run of the role therefore also failed, unseen.
+- `mongodb-org` depends on its parts without a version. Asking for `mongodb-org=9.0.8` selects
+  server 9.0.9. For the same reason `state: latest` never upgrades the server.
+- `logrotate.j2` reads `mongodb_conf.logpath`, but `mongodb_conf` has been a list since `230e9d4`
+  (read).
+- `mongod.service` has no reload: `systemctl reload mongod` exits 3.
+- `mongod` 8.0 and 9.0 still accept the role's `key = value` configuration. MongoDB documents only
+  YAML.
+- The pymongo PPA stops at Ubuntu 14.10. Both systems package `python3-pymongo`: 3.11 and 4.10. Both
+  versions create the user and log in on 9.0, but `community.mongodb` refuses 3.11 unless
+  `strict_compatibility` is off; then it prints a plain warning.
+- `community.mongodb` 1.8.0, in ansible 14.2, prints two Ansible deprecation warnings. 1.8.1, in
+  14.7, prints none.
+- `handlers/handlers.yml` and `templates/mongod.j2` are used by nothing.
+- `tests/test.yml` finds the role by the folder name `ansible-role-mongodb`, so from this checkout
+  it tests another one.
+
+## Design
+
+Order in `tasks/main.yml`: check input, packages, configuration, service, admin user. All parts use
+`import_tasks`, so the tags `package`, `configuration` and `service` keep working; the admin user
+keeps the tag `configuration`, and the input check always runs.
+
+- **Input check.** When `mongodb_admin_user` is not empty, its `password` must not be empty. This
+  fails before anything is installed. `mongodb_admin_user: {}` still means "no admin user".
+- **Packages.** `deb822_repository` writes `mongodb-org.sources` with its own signing key, for the
+  host's distribution and release. Two new variables: `mongodb_series` (`'9.0'`) and
+  `mongodb_apt_key_url` (`https://pgp.mongodb.com/server-9.asc`). `mongodb_pkg_version` and
+  `mongodb_pkg_state` apply to every server package: `mongodb-org` and its `-database`, `-server`,
+  `-mongos`, `-shell`, `-tools` and `-database-tools-extra` parts. The package lists are refreshed
+  on every run, because a cache from before the new source would miss MongoDB. `python3-pymongo` is
+  installed only when there is an admin user.
+- **Configuration.** `mongod.conf` and the logrotate file are written as before. The log path comes
+  from the `logpath` line in `mongodb_conf`, and otherwise is the package's
+  `/var/log/mongodb/mongod.log`. A pending restart then happens at once, so the next steps talk to
+  the new configuration.
+- **Service.** Unchanged, but now before the admin user.
+- **Admin user.** Skipped when `mongodb_service_state` is `stopped`. The port comes from the `port`
+  line in `mongodb_conf`, otherwise 27017.
+  1. Log in as the admin user and bring its roles in line. A refused login is not yet an error;
+     anything else is.
+  2. Only after a refused login: create the user without a login. MongoDB allows that on a server
+     without users. On any other server it refuses, and the run stops there.
+- **Handlers.** One, `Restart mongod`, that listens to `mongodb_restart`, so that name keeps
+  working.
+- **Metadata.** Ubuntu `noble`, Debian `trixie`, `min_ansible_version: '2.21'`, `galaxy_tags`.
+
+## Changes for users
+
+Each goes in the README.
+
+| Change | Why |
+|---|---|
+| MongoDB 9.0 from MongoDB's current repository; `mongodb_series` and `mongodb_apt_key_url` | the old source serves nothing for these systems |
+| A server on an older series must set both before its next run | MongoDB upgrades one major version at a time; the role never does that |
+| Debian 13 needs amd64 | MongoDB publishes no arm64 packages for it |
+| No default admin password | the role now does create that user, and `1234` is public |
+| A failure to create or log in as the admin user stops the run | it was hidden |
+| A new admin password is set in MongoDB first, then in the variable | the role logs in with it |
+| `mongodb_pkg_version` and `mongodb_pkg_state` cover all server packages | they had no effect on the server |
+| `mongodb_pkg_state` defaults to `present`; `installed` is an error | Ansible removed it |
+| `mongodb_pymongo_ppa_repo` is gone | the PPA has nothing for these systems |
+| `mongodb_reload` is gone | the service cannot reload |
+| Needs `community.mongodb`, 1.8.1 or later for a run without deprecation warnings | the user module left ansible-core |
+
+## Tests
+
+`tests/run.sh <image>` builds a small systemd image from `tests/Dockerfile` with the pinned Ansible,
+starts it, runs the cases inside it and removes the container. CI and a local run use the same
+script. Any case that prints `[DEPRECATION WARNING]` fails.
+
+1. **No password:** the role stops with its message, and no MongoDB package is installed.
+2. **New server, pinned to 9.0.8:** one run gives all server packages at 9.0.8, a service that is
+   running and enabled, a port open on 127.0.0.1 only, a refused command without a login, and an
+   admin login with exactly the configured roles.
+3. **Same run again:** `changed=0`.
+4. **`mongodb_pkg_state: latest`, no pin:** the server is newer than 9.0.8.
+5. **Another port:** MongoDB restarts on it and the same admin login works there.
+6. **Changed roles:** the admin user has exactly the new roles.
+7. **Wrong password:** the run fails, and the old password still works.
+8. **Log rotation:** a forced rotation leaves a compressed copy, and MongoDB keeps writing to its
+   log.
+9. **Empty `mongodb_admin_user` and `mongodb_logrotate_options`:** the run succeeds.
+10. **`mongodb_service_state: stopped`:** the run succeeds and MongoDB is stopped.
+
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `master`, with read-only
+permissions: one job for the syntax check and `ansible-lint`, and one that runs the script per
+system. `tests/test.yml` applies the checkout it sits in, whatever that folder is called.
+
+## Rejected
+
+- **MongoDB 8.0 on Ubuntu:** two defaults to maintain, while Debian 13 has only 9.0.
+- **YAML configuration:** breaks every playbook that sets `mongodb_conf`, while the old format
+  works.
+- **pymongo from pip:** both systems refuse pip outside a virtual environment, and the packaged
+  version works.
+- **Creating the user with `mongosh`:** the module already compares roles and hides the password.
+- **Choosing the key URL from the series:** the names follow no fixed rule, and a wrong key already
+  stops the run.
+- **Removing the old 10gen source from servers upgraded in place:** no such server is known; the
+  README says to remove it by hand.
+
+## Risks
+
+| Risk | Caught by |
+|---|---|
+| MongoDB drops the `key = value` format in a later series | the default series is fixed; cases 2 and 5 when it changes |
+| The refused login is recognised by the text "Authentication failed" | case 2 fails if the text changes; the run then stops and hides nothing |
+| `python3-pymongo` 3.11 is older than MongoDB 9.0 supports officially | cases 2, 5 and 6 on Ubuntu |
+| MongoDB's repository is down or changes | CI fails; the role's own code is not at fault, and a rerun shows it |
+| Setting only `mongodb_series` leaves the wrong key | apt refuses the source and the run stops |
