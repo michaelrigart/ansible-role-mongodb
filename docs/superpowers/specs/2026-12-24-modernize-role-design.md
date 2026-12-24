@@ -88,9 +88,9 @@ Checked on 2026-12-24 with ansible-core 2.21, in clean `ubuntu:24.04` (arm64) an
 
 ## Design
 
-Order in `tasks/main.yml`: check input, packages, configuration, service, admin user. All parts use
-`import_tasks`, so the tags `package`, `configuration` and `service` keep working; the admin user
-keeps the tag `configuration`, and the input check always runs.
+Order in `tasks/main.yml`: check input, packages, configuration, restart, service, admin user. All
+parts use `import_tasks`, so the tags `package`, `configuration` and `service` keep working; the
+admin user keeps the tag `configuration`, and the input check always runs.
 
 - **Input check.** When `mongodb_admin_user` is not empty, its `password` must not be empty. This
   fails before anything is installed. `mongodb_admin_user: {}` still means "no admin user".
@@ -107,10 +107,12 @@ keeps the tag `configuration`, and the input check always runs.
   installed only when there is an admin user.
 - **Configuration.** `mongod.conf` and the logrotate file are written as before. The log path comes
   from the `logpath` line in `mongodb_conf`, and otherwise is the package's
-  `/var/log/mongodb/mongod.log`. When `mongod.conf` or a server package changed and the service
+  `/var/log/mongodb/mongod.log`.
+- **Restart.** When `mongod.conf` changed, or an installed server was upgraded, and the service
   state is not `stopped`, the role restarts MongoDB at once with a task of its own, so the next
-  steps talk to the new server and configuration. It does not flush handlers, which would also run
-  those other roles have waiting.
+  steps talk to the new server and configuration. The task has the tags `package` and
+  `configuration`, so a run of either alone restarts too. It does not flush handlers, which would
+  also run those other roles have waiting.
 - **Service.** Unchanged, but now before the admin user.
 - **Admin user.** Skipped when `mongodb_service_state` is `stopped`. The port comes from the `port`
   line in `mongodb_conf`, otherwise 27017. The module waits up to 30 seconds for MongoDB to answer.
@@ -122,7 +124,8 @@ keeps the tag `configuration`, and the input check always runs.
      with `on_create` the module would first look the user up, which MongoDB refuses there. On any
      other server with `auth = true` this step fails and the run stops, also for `state: absent`: a
      refused login does not prove that the user is gone. Without `auth = true` it works and sets the
-     password, as today.
+     password, as today. The module would by itself read a login from `~/.mongodb.cnf`; this step
+     gets another home directory, so that it cannot.
 - **Handlers.** One, `Restart mongod`, that listens to `mongodb_restart`, for playbooks that notify
   it. The role itself no longer does.
 - **Metadata.** Ubuntu `noble`, Debian `trixie`, `min_ansible_version: '2.21'`, `galaxy_tags`.
@@ -141,8 +144,9 @@ Each goes in the README.
 | A new admin password is set in MongoDB first, then in the variable | the role logs in with it |
 | After `state: absent` has worked, set `mongodb_admin_user: {}`; a second run with it stops | the role cannot log in to confirm that the user is gone |
 | With `mongodb_service_state: stopped` the admin user is not created, changed or removed until a run with `started` | the service now comes before the user |
+| The role does not use a login from `~/.mongodb.cnf` | the login in `mongodb_admin_user` decides |
 | `mongodb_service_state: stopped` keeps MongoDB stopped after a configuration change | the restart at the end of the play started it again |
-| `mongodb_pkg_version` and `mongodb_pkg_state` cover all server packages, and a changed package restarts MongoDB | they had no effect on the server |
+| `mongodb_pkg_version` and `mongodb_pkg_state` cover all server packages, and an upgrade restarts MongoDB | they had no effect on the server |
 | `mongodb_pkg_state` defaults to `present`; `installed` is an error | Ansible removed it |
 | `mongodb_pymongo_ppa_repo` is gone | the PPA has nothing for these systems |
 | `mongodb_reload` is gone | the service cannot reload |
@@ -159,19 +163,23 @@ starts it, runs the cases inside it and removes the container. The image has no 
 2. **New server, pinned to 9.0.8:** one run gives all server packages at 9.0.8, a service that is
    running and enabled, a port open on 127.0.0.1 only, a refused command without a login, and an
    admin login with exactly the configured roles.
-3. **Same run again:** `changed=0`.
-4. **`mongodb_pkg_state: latest`, no pin:** the running server is newer than 9.0.8. With
-   `mongodb_series: '8.0'` the role stops, and the server and its package source are unchanged.
+3. **Same run again:** `changed=0`. With MongoDB stopped by hand, the next run starts it and
+   succeeds.
+4. **`mongodb_pkg_state: latest`, no pin, only the tag `package`:** the running server is newer than
+   9.0.8. With `mongodb_series: '8.0'` the role stops, and the server and its package source are
+   unchanged.
 5. **Another port:** MongoDB restarts on it and the same admin login works there. In the same play,
    a handler of the caller that was notified before the role is still waiting when the role ends.
 6. **Changed roles:** the admin user has exactly the new roles.
-7. **Another password:** with `auth = true` the run fails and the old password still works; without
-   it the run succeeds and only the new password works once `auth = true` is back.
+7. **Another password:** with `auth = true` the run fails and the old password still works, also
+   when `~/.mongodb.cnf` holds a working login; without `auth = true` the run succeeds and only the
+   new password works once it is back.
 8. **Log rotation:** a forced rotation leaves a compressed copy, and MongoDB keeps writing to its
    log.
 9. **Empty `mongodb_admin_user` and `mongodb_logrotate_options`:** the run succeeds.
-10. **`state: absent`:** with a wrong password the run fails and the user still works; with the
-    right one the user is gone; a repeat stops instead of reporting success.
+10. **`state: absent`:** with a wrong password the run fails and the user still works, also when
+    `~/.mongodb.cnf` holds a working login; with the right one the user is gone; a repeat stops
+    instead of reporting success.
 11. **`mongodb_service_state: stopped`:** the first run stops MongoDB. A second one with a changed
     configuration succeeds, and systemd's start time of the service shows it was never started. An
     attempt to reach the admin user would fail this case, because nothing listens.
@@ -210,10 +218,16 @@ system. `tests/test.yml` applies the checkout it sits in, whatever that folder i
 
 ## Decisions made without you
 
-1. **MongoDB restarts after its packages change.** The pin and `latest` now reach the server, but
-   the new package does not restart it: after an upgrade from 9.0.8 to 9.0.9, 9.0.8 kept running.
-   Options: leave it to the user and say so in the README, or restart. Taken: restart, because a run
-   would otherwise report an upgrade that is not live, and the package's own script still restarts a
+1. **MongoDB restarts after an upgrade.** The pin and `latest` now reach the server, but the new
+   package does not restart it: after an upgrade from 9.0.8 to 9.0.9, 9.0.8 kept running. Options:
+   leave it to the user and say so in the README, or restart. Taken: restart, because a run would
+   otherwise report an upgrade that is not live, and the package's own script still restarts a
    server that is managed the old way, through `/etc/init.d`. It only happens on a run that installs
    another version, which the user asks for with `mongodb_pkg_version` or `latest`. To reverse: drop
-   the package condition from the restart task in `tasks/configuration.yml`.
+   the package condition from the restart task in `tasks/main.yml`.
+2. **The role ignores `~/.mongodb.cnf`.** The module reads a login from that file when it gets none,
+   so the step that should work without a login could change or remove a user with someone else's.
+   Options: allow it and say so in the README, or shut it off. Taken: shut it off, so that the
+   variables alone decide what the role may do, and a leftover file cannot stop a new server from
+   getting its first user. To reverse: drop `environment` from the second task in
+   `tasks/admin_user.yml`.
