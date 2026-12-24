@@ -115,10 +115,12 @@ keeps the tag `configuration`, and the input check always runs.
   1. Log in as the admin user, in its own `database`, and apply its roles or its `state: absent`.
      This uses `update_password: on_create`, so an unchanged user is not rewritten. A refused login
      is not yet an error; anything else is.
-  2. Only after a refused login: do the same without a login, with the password. MongoDB lets that
-     create the first user on a server without users. On any other server with `auth = true` it
-     refuses, and the run stops there, also for `state: absent`: a refused login does not prove that
-     the user is gone. Without `auth = true` it works and sets the password, as today.
+  2. Only after a refused login: apply the same user and state without a login, with
+     `update_password: always`. MongoDB lets that create the first user on a server without users;
+     with `on_create` the module would first look the user up, which MongoDB refuses there. On any
+     other server with `auth = true` this step fails and the run stops, also for `state: absent`: a
+     refused login does not prove that the user is gone. Without `auth = true` it works and sets the
+     password, as today.
 - **Handlers.** One, `Restart mongod`, that listens to `mongodb_restart`, for playbooks that notify
   it. The role itself no longer does.
 - **Metadata.** Ubuntu `noble`, Debian `trixie`, `min_ansible_version: '2.21'`, `galaxy_tags`.
@@ -158,9 +160,11 @@ starts it, runs the cases inside it and removes the container. The image has no 
 3. **Same run again:** `changed=0`.
 4. **`mongodb_pkg_state: latest`, no pin:** the server is newer than 9.0.8. With `mongodb_series:
    '8.0'` the role stops, and the server and its package source are unchanged.
-5. **Another port:** MongoDB restarts on it and the same admin login works there.
+5. **Another port:** MongoDB restarts on it and the same admin login works there. In the same play,
+   a handler of the caller that was notified before the role is still waiting when the role ends.
 6. **Changed roles:** the admin user has exactly the new roles.
-7. **Wrong password:** the run fails, and the old password still works.
+7. **Another password:** with `auth = true` the run fails and the old password still works; without
+   it the run succeeds and only the new password works once `auth = true` is back.
 8. **Log rotation:** a forced rotation leaves a compressed copy, and MongoDB keeps writing to its
    log.
 9. **Empty `mongodb_admin_user` and `mongodb_logrotate_options`:** the run succeeds.
@@ -169,7 +173,6 @@ starts it, runs the cases inside it and removes the container. The image has no 
 11. **`mongodb_service_state: stopped`:** the first run stops MongoDB. A second one with a changed
     configuration succeeds, and systemd's start time of the service shows it was never started. An
     attempt to reach the admin user would fail this case, because nothing listens.
-12. **A caller's own handler,** notified before the role, has not run when the role ends.
 
 `.github/workflows/ci.yml` runs on every pull request and on pushes to `master`, with read-only
 permissions: one job for the syntax check and `ansible-lint`, and one that runs the script per
@@ -199,5 +202,6 @@ system. `tests/test.yml` applies the checkout it sits in, whatever that folder i
 | MongoDB drops the `key = value` format in a later series | the default series is fixed; cases 2 and 5 when it changes |
 | The refused login is recognised by the text "Authentication failed" | case 2 fails if the text changes; the run then stops and hides nothing |
 | `python3-pymongo` 3.11 is older than MongoDB 9.0 supports officially | cases 2, 5 and 6 on Ubuntu |
+| A second MongoDB source, added by hand, offers a newer series than `mongodb_series` | not caught when `mongodb_pkg_state` is `latest`: the role manages only its own source, and the README says so |
 | MongoDB's repository is down or changes | CI fails; the role's own code is not at fault, and a rerun shows it |
 | Setting only `mongodb_series` leaves the wrong key | apt refuses the source and the run stops |
