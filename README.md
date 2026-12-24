@@ -87,10 +87,13 @@ Packages:
   effect on the server itself. The role stops when the version does not belong to `mongodb_series`.
 - `mongodb_pkg_state` defaults to `present`, and only that and `latest` are allowed. The role does
   not remove MongoDB.
+- The role asks `apt` only for versions of `mongodb_series`. When the server's `apt` preferences
+  give another version a priority above 1000, `latest` upgrades nothing and a new server is refused.
+  To hold a version, set `mongodb_pkg_version`.
 - `mongodb_pymongo_ppa_repo` is gone. The role installs the system's own `python3-pymongo`.
-- The role stops when another file that `apt` reads names `repo.mongodb.org`, such as the one from
-  MongoDB's own instructions, because `apt` stops working when two files name it. Remove that file;
-  the role adds the source itself.
+- The role stops when another file that `apt` reads has a source on the host `repo.mongodb.org`,
+  such as the one from MongoDB's own instructions, because `apt` stops working when two files name
+  it. Remove that file; the role adds the source itself.
 - The role does not remove the old 10gen source. Remove it by hand.
 - The play must gather facts.
 

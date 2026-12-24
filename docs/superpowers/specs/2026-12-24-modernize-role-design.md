@@ -95,16 +95,18 @@ admin user keeps the tag `configuration`, and the input check always runs.
 - **Input check.** When `mongodb_admin_user` is not empty, its `password` must not be empty, and its
   restrictions must be ones that MongoDB can read and that let the role log in. `mongodb_pkg_state`
   must be `present` or `latest`: it now reaches the server, so another value could remove it.
-  `mongodb_pkg_version` must belong to `mongodb_series`. All of this fails before anything is
-  installed. `mongodb_admin_user: {}` still means "no admin user".
+  `mongodb_pkg_version` must be an exact version of `mongodb_series`, because `apt` would read a
+  wildcard as any version. All of this fails before anything is installed. `mongodb_admin_user: {}`
+  still means "no admin user".
 - **Series check.** When `dpkg` knows `mongodb-org-server`, and its series is not `mongodb_series`,
   the role stops before it changes the package source, and says to upgrade by hand or set the
   variable. That includes an installation that broke off halfway, and a server that was removed but
   not purged, whose data can still be there.
-- **Source check.** When another file that `apt` reads, also through a link, names
-  `repo.mongodb.org` outside a comment, the role stops before it installs or writes anything, and
-  names the file. MongoDB's own instructions create such a file. Next to the role's source it stops
-  every `apt` command on the server, because the two name different keys.
+- **Source check.** When another file that `apt` reads, also through a link, has a source on the
+  host `repo.mongodb.org` outside a comment, the role stops before it installs or writes anything,
+  and names the file. MongoDB's own instructions create such a file. Next to the role's source it
+  stops every `apt` command on the server, because the two name different keys. A mirror has another
+  address and can stay, also with that name in its path.
 - **Packages.** `deb822_repository` writes `ansible-role-mongodb.sources`, a name that no other tool
   uses, with its own signing key, for the host's distribution and release. `install_python_debian:
   true` lets it fetch the library it needs, which a minimal host lacks. Two new variables:
@@ -175,7 +177,8 @@ Each goes in the README.
 | With `mongodb_service_state: stopped` the admin user is not created, changed or removed until a run with `started` | the service now comes before the user |
 | The role does not use a login from `~/.mongodb.cnf` | the login in `mongodb_admin_user` decides |
 | `mongodb_service_state: stopped` keeps MongoDB stopped after a configuration change | the restart at the end of the play started it again |
-| `mongodb_pkg_version` and `mongodb_pkg_state` cover all server packages; the version must belong to `mongodb_series` | they had no effect on the server |
+| `mongodb_pkg_version` and `mongodb_pkg_state` cover all server packages; the version must be an exact one of `mongodb_series` | they had no effect on the server |
+| `apt` is asked only for versions of `mongodb_series`; when its preferences give another version a priority above 1000, `latest` upgrades nothing and a new server is refused | another repository could move the server to another series |
 | The role restarts MongoDB itself, not at the end of the play, whenever it runs with an older version or configuration than the one on disk | the admin user step needs the new configuration, and an upgrade would otherwise not be live |
 | The play must gather facts | the package source depends on the system |
 | `mongodb_pkg_state` defaults to `present`; only that and `latest` are allowed | Ansible removed `installed`, and `absent` would now remove the server |
@@ -193,8 +196,8 @@ starts it, runs the cases inside it and removes the container. The image has no 
 
 1. **Refused settings:** without a password, and with restrictions that are no list, hold a name or
    a wrong range, or keep out `127.0.0.1`, or with `mongodb_pkg_state: absent` or a
-   `mongodb_pkg_version` of another series, the role stops with a message that says so, and no
-   MongoDB package is installed.
+   `mongodb_pkg_version` of another series or with a wildcard, the role stops with a message that
+   says so, and no MongoDB package is installed.
 2. **New server, pinned to 9.0.7:** one run gives all server packages at 9.0.7, a service that is
    running and enabled, a port open on 127.0.0.1 only, a refused command without a login, and an
    admin login with exactly the configured roles.
@@ -202,9 +205,10 @@ starts it, runs the cases inside it and removes the container. The image has no 
    succeeds. A configuration that was written without a restart, as after an interrupted run, is
    live after the next run.
 4. **Upgrades with only the tag `package`:** a stopped server goes to 9.0.8 and stays stopped. A
-   running one stays at 9.0.8 without a version, and with `mongodb_pkg_state: latest` then runs a
-   version newer than 9.0.8 from MongoDB's repository, although another repository offers 99.0.0
-   with a higher priority. That repository stays for the cases after this one. With `mongodb_series:
+   running one stays at 9.0.8 without a version, and with `mongodb_pkg_state: latest` then runs the
+   newest 9.0 version of MongoDB's repository, although another repository offers 99.0.0 with
+   priority 1000. With priority 1001 `latest` changes nothing. That repository has
+   `repo.mongodb.org` in its path and stays for the cases after this one. With `mongodb_series:
    '8.0'` the role stops, also when `dpkg` calls the server half-configured or removed but not
    purged, and the server and its package source are unchanged.
 5. **Another port:** MongoDB restarts on it and the same admin login works there. The `port` and

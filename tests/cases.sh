@@ -106,6 +106,11 @@ state() {
   systemctl is-active mongod || true
 }
 
+prefer_other() {
+  printf '%s\n' 'Package: mongodb-org*' 'Pin: version 99.*' "Pin-Priority: $1" \
+    >/etc/apt/preferences.d/other
+}
+
 stored_login() {
   printf '[client]\nuser=root\npass=%s\n' "$1" >/root/.mongodb.cnf
 }
@@ -124,7 +129,7 @@ done 3<<'VALUES'
 [{"clientSource": ["::1", "10.0.0.5"]}]|127.0.0.1
 [{"clientSource": ["127.0.0.1"], "serverAddress": ["::1"]}]|127.0.0.1
 VALUES
-for setting in mongodb_pkg_state=absent mongodb_pkg_version=8.0.16; do
+for setting in mongodb_pkg_state=absent mongodb_pkg_version=8.0.16 'mongodb_pkg_version=9.0.*'; do
   refuse -e "$(admin '"first"')" -e "$setting"
   grep -qF "${setting%=*}" "$output" || fail "the message for $setting does not name it"
 done
@@ -170,20 +175,24 @@ apply --tags package -e "$(admin '"first"')" -e mongodb_pkg_version=9.0.8
 expect 'the version' "$(versions)" 9.0.8
 expect 'the service' "$(state)" inactive
 systemctl start mongod
-mkdir /srv/other
+mkdir /srv/repo.mongodb.org
 for package in "${packages[@]}"; do
   printf '%s\n' "Package: $package" 'Version: 99.0.0' 'Architecture: all' 'Filename: none.deb' \
     'Size: 1' "SHA256: $(sha256sum </dev/null | cut -d' ' -f1)" ''
-done >/srv/other/Packages
-echo 'deb [trusted=yes] file:/srv/other ./' >/etc/apt/sources.list.d/other.list
-printf '%s\n' 'Package: mongodb-org*' 'Pin: version 99.*' 'Pin-Priority: 1000' \
-  >/etc/apt/preferences.d/other
+done >/srv/repo.mongodb.org/Packages
+echo 'deb [trusted=yes] file:/srv/repo.mongodb.org ./' >/etc/apt/sources.list.d/other.list
+prefer_other 1001
+apply --tags package -e "$(admin '"first"')" -e mongodb_pkg_state=latest
+changed 0
+expect 'the version' "$(versions)" 9.0.8
+prefer_other 1000
 apply --tags package -e "$(admin '"first"')"
 changed 0
 expect 'the version' "$(versions)" 9.0.8
 apply --tags package -e "$(admin '"first"')" -e mongodb_pkg_state=latest
 latest=$(versions)
-dpkg --compare-versions "$latest" gt 9.0.8 || fail "the version is $latest"
+expect 'the version' "$latest" \
+  "$(apt-cache madison mongodb-org-server | awk '{ print $3 }' | grep '^9\.0\.' | sort -V | tail -1)"
 works first 27017
 expect 'the running version' \
   "$(mongosh --quiet --username root --password first --eval 'db.version()')" "$latest"

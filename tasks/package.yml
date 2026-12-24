@@ -5,9 +5,10 @@
       - mongodb_pkg_state in ['present', 'latest']
       - >-
         not mongodb_pkg_version
-        or mongodb_pkg_version | string is match((mongodb_series | string | regex_escape) ~ '\.')
+        or mongodb_pkg_version | string
+        is match((mongodb_series | string | regex_escape) ~ '\.[0-9a-z.~+-]+$')
     fail_msg: >-
-      Set mongodb_pkg_state to present or latest, and mongodb_pkg_version to a version of
+      Set mongodb_pkg_state to present or latest, and mongodb_pkg_version to an exact version of
       mongodb_series or to nothing. The role does not remove MongoDB or move it to another series.
 
 - name: Look up the MongoDB packages that dpkg knows
@@ -36,7 +37,7 @@
       find -L /etc/apt -maxdepth 2 -type f ! -name ansible-role-mongodb.sources
       ( -path /etc/apt/sources.list -o -path '/etc/apt/sources.list.d/*.list'
       -o -path '/etc/apt/sources.list.d/*.sources' )
-      -exec sed -n '/^[^#]*repo\.mongodb\.org/F' {} +
+      -exec sed -nE '\@^[^#]*://repo\.mongodb\.org([:/[:space:]]|$)@F' {} +
   register: __mongodb_other_sources
   changed_when: false
   check_mode: false
