@@ -1,40 +1,82 @@
 ---
+- name: Check that the packages are installed or upgraded within the series
+  ansible.builtin.assert:
+    that:
+      - mongodb_pkg_state in ['present', 'latest']
+      - >-
+        not mongodb_pkg_version
+        or mongodb_pkg_version | string
+        is match((mongodb_series | string | regex_escape) ~ '\.[0-9a-z.~+-]+$')
+    fail_msg: >-
+      Set mongodb_pkg_state to present or latest, and mongodb_pkg_version to an exact version of
+      mongodb_series or to nothing. The role does not remove MongoDB or move it to another series.
 
-- name: add APT key
-  apt_key:
-    url: http://docs.mongodb.org/10gen-gpg-key.asc
-    id: 7F0CEB10
+- name: Look up the MongoDB packages that dpkg knows
+  ansible.builtin.command:
+    argv: >-
+      {{ ['dpkg-query', '--show', '--showformat=${Package} ${db:Status-Status} ${Version}\n']
+      + __mongodb_packages }}
+  register: __mongodb_known
+  changed_when: false
+  failed_when: __mongodb_known.rc not in [0, 1]
+  check_mode: false
 
-- name: add APT repository
-  apt_repository:
-    repo: 'deb http://downloads-distro.mongodb.org/repo/ubuntu-upstart dist 10gen'
+- name: Check that the installed MongoDB belongs to mongodb_series
+  ansible.builtin.assert:
+    that: >-
+      __mongodb_server is match('(not-installed |$)')
+      or __mongodb_server is match('[a-z-]+ ' ~ (mongodb_series | string | regex_escape) ~ '\.')
+    fail_msg: >-
+      MongoDB is {{ __mongodb_server }}, but mongodb_series is {{ mongodb_series }}. Upgrade
+      MongoDB by hand first, or set mongodb_series and mongodb_apt_key_url to the installed series.
+      If MongoDB was removed and its data may go, purge mongodb-org-server.
 
-- name: install specific MongoDB version
-  apt:
-    pkg: 'mongodb-org={{ mongodb_pkg_version }}'
-    state: installed
-    update_cache: yes
-    cache_valid_time: 3600
-  when: mongodb_pkg_version
+- name: Look for other MongoDB package sources
+  ansible.builtin.shell: |
+    set -e
+    own=/etc/apt/sources.list.d/ansible-role-mongodb.sources
+    for file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+      if [ ! -f "$file" ] || [ "$file" = "$own" ]; then continue; fi
+      uris=$(apt-get update --print-uris -o Dir::Etc::sourceparts=/dev/null -o Dir::Etc::sourcelist="$file")
+      case $uris in *://repo.mongodb.org[:/]*) echo "$file" ;; esac
+    done
+  register: __mongodb_other_sources
+  changed_when: false
+  check_mode: false
 
-- name: install current/latest MongoDB version
-  apt:
-    pkg: mongodb-org
+- name: Check that no other package source offers MongoDB
+  ansible.builtin.assert:
+    that: __mongodb_other_sources.stdout | length == 0
+    fail_msg: >-
+      The role adds MongoDB's package source itself, and apt stops working when two entries name it
+      with different keys. Remove or disable the MongoDB entry, and only that one, in
+      {{ __mongodb_other_sources.stdout_lines | join(', ') }}.
+
+- name: Add the MongoDB package source
+  ansible.builtin.deb822_repository:
+    name: ansible-role-mongodb
+    types: deb
+    uris: "https://repo.mongodb.org/apt/{{ ansible_facts['distribution'] | lower }}"
+    suites: "{{ ansible_facts['distribution_release'] }}/mongodb-org/{{ mongodb_series }}"
+    components: "{{ 'multiverse' if ansible_facts['distribution'] == 'Ubuntu' else 'main' }}"
+    signed_by: '{{ mongodb_apt_key_url }}'
+    install_python_debian: true
+
+- name: Refresh the package lists
+  ansible.builtin.apt:
+    update_cache: true
+  changed_when: false
+
+- name: Install pymongo to manage the admin user
+  ansible.builtin.apt:
+    name: python3-pymongo
+    state: present
+  when: __mongodb_manage_admin_user
+
+- name: Install the MongoDB packages
+  ansible.builtin.apt:
+    name: >-
+      {{ __mongodb_packages
+      | difference([] if mongodb_pkg_version or mongodb_pkg_state == 'latest' else __mongodb_installed)
+      | map('regex_replace', '$', '=' ~ (mongodb_pkg_version or mongodb_series ~ '.*')) | list }}
     state: '{{ mongodb_pkg_state }}'
-    update_cache: yes
-    cache_valid_time: 3600
-  when: not mongodb_pkg_version
-
-- name: add repository to install pymongo from
-  apt_repository:
-    repo: '{{ mongodb_pymongo_ppa_repo }}'
-    update_cache: yes
-  when: mongodb_pymongo_ppa_repo != None and mongodb_admin_user
-
-- name: install pymongo to create mongodb users
-  apt:
-    pkg: python-pymongo
-    state: installed
-    update_cache: yes
-    cache_valid_time: 3600
-  when: mongodb_admin_user

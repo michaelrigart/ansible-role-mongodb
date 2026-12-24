@@ -1,21 +1,21 @@
 ---
-
-mongodb_pymongo_ppa_repo: 'ppa:chris-lea/python-pymongo'
-mongodb_pkg_version:
-mongodb_pkg_state: installed
+mongodb_series: '9.0'
+mongodb_apt_key_url: https://pgp.mongodb.com/server-9.asc
+mongodb_pkg_version: ''
+mongodb_pkg_state: present
 mongodb_admin_user:
   username: root
   database: admin
-  password: 1234
-  roles: 'root,readWriteAnyDatabase,clusterAdmin,userAdminAnyDatabase,dbAdminAnyDatabase'
+  password: ''
+  roles: root,readWriteAnyDatabase,clusterAdmin,userAdminAnyDatabase,dbAdminAnyDatabase
   state: present
 mongodb_conf:
-  - 'dbpath=/var/lib/mongodb'
-  - 'logpath=/var/log/mongodb/mongod.log'
-  - 'logappend=true'
-  - 'port = 27017'
-  - 'bind_ip = 127.0.0.1'
-  - 'auth = true'
+  - dbpath=/var/lib/mongodb
+  - logpath=/var/log/mongodb/mongod.log
+  - logappend=true
+  - port = 27017
+  - bind_ip = 127.0.0.1
+  - auth = true
 mongodb_logrotate_options:
   - compress
   - copytruncate
@@ -24,4 +24,4 @@ mongodb_logrotate_options:
   - rotate 7
   - size 10M
 mongodb_service_state: started
-mongodb_service_enabled: yes
+mongodb_service_enabled: true

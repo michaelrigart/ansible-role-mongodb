@@ -1,0 +1,68 @@
+---
+- name: Log in as the admin user and compare its settings
+  community.mongodb.mongodb_user: &mongodb_admin_user
+    login_user: '{{ mongodb_admin_user.username }}'
+    login_password: '{{ mongodb_admin_user.password }}'
+    login_database: '{{ mongodb_admin_user.database }}'
+    login_port: '{{ __mongodb_port }}'
+    strict_compatibility: false
+    database: '{{ mongodb_admin_user.database }}'
+    name: '{{ mongodb_admin_user.username }}'
+    password: '{{ mongodb_admin_user.password }}'
+    roles: '{{ __mongodb_admin_roles }}'
+    authentication_restrictions: '{{ mongodb_admin_user.authentication_restrictions | default(omit) }}'
+    state: '{{ mongodb_admin_user.state }}'
+    update_password: on_create
+  check_mode: true
+  register: __mongodb_compared
+  failed_when:
+    - __mongodb_compared is failed
+    - __mongodb_compared.msg is not search(__mongodb_login_failed)
+
+- name: Check that a changed admin user comes with its authentication restrictions
+  ansible.builtin.assert:
+    that: >-
+      __mongodb_compared is not changed
+      or mongodb_admin_user.state != 'present'
+      or mongodb_admin_user.authentication_restrictions is defined
+    fail_msg: >-
+      The admin user differs from mongodb_admin_user, and changing it also sets its authentication
+      restrictions. Add authentication_restrictions to mongodb_admin_user, with [] for none.
+
+- name: Apply the admin user's settings without a login
+  community.mongodb.mongodb_user:
+    login_port: '{{ __mongodb_port }}'
+    database: '{{ mongodb_admin_user.database }}'
+    name: '{{ mongodb_admin_user.username }}'
+    password: '{{ mongodb_admin_user.password }}'
+    roles: '{{ __mongodb_admin_roles }}'
+    authentication_restrictions: '{{ mongodb_admin_user.authentication_restrictions | default(omit) }}'
+    state: '{{ mongodb_admin_user.state }}'
+    update_password: always
+  environment:
+    HOME: /nonexistent
+  register: __mongodb_without_login
+  failed_when:
+    - __mongodb_without_login is failed
+    - >-
+      __mongodb_without_login.msg is not search(__mongodb_not_authorized)
+      or mongodb_admin_user.authentication_restrictions | default([]) | length == 0
+  when: __mongodb_compared.msg | default('') is search(__mongodb_login_failed)
+
+- name: Create the first user before its authentication restrictions
+  community.mongodb.mongodb_user:
+    login_port: '{{ __mongodb_port }}'
+    database: '{{ mongodb_admin_user.database }}'
+    name: '{{ mongodb_admin_user.username }}'
+    password: '{{ mongodb_admin_user.password }}'
+    roles: '{{ __mongodb_admin_roles }}'
+    state: '{{ mongodb_admin_user.state }}'
+    update_password: always
+  environment:
+    HOME: /nonexistent
+  register: __mongodb_first_user
+  when: __mongodb_without_login.msg | default('') is search(__mongodb_not_authorized)
+
+- name: Apply the admin user's settings with its login
+  community.mongodb.mongodb_user: *mongodb_admin_user
+  when: __mongodb_compared is changed or __mongodb_first_user is changed

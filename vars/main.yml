@@ -1,0 +1,26 @@
+---
+__mongodb_packages:
+  - mongodb-org
+  - mongodb-org-database
+  - mongodb-org-server
+  - mongodb-org-mongos
+  - mongodb-org-shell
+  - mongodb-org-tools
+  - mongodb-org-database-tools-extra
+__mongodb_server: >-
+  {{ __mongodb_known.stdout_lines | select('match', 'mongodb-org-server ') | first | default('')
+  | replace('mongodb-org-server ', '') }}
+__mongodb_installed: >-
+  {{ __mongodb_known.stdout_lines | select('search', ' installed ') | map('split') | map('first') }}
+__mongodb_log_path: >-
+  {{ mongodb_conf | select('match', '\s*logpath\s*=') | map('regex_replace', '^\s*logpath\s*=|#.*', '')
+  | map('trim') | first | default('/var/log/mongodb/mongod.log') }}
+__mongodb_port: >-
+  {{ mongodb_conf | select('match', '\s*port\s*=') | map('regex_replace', '^\s*port\s*=|#.*', '')
+  | map('trim') | first | default(27017) }}
+__mongodb_manage_admin_user: '{{ mongodb_admin_user | default({}, true) | length > 0 }}'
+__mongodb_admin_roles: "{{ mongodb_admin_user.roles | default('readWrite,dbAdmin,userAdmin') }}"
+__mongodb_login_failed: >-
+  Authentication failed|:\W*18\b
+__mongodb_not_authorized: >-
+  not authorized|:\W*13\b

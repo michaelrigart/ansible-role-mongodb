@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ $# -ne 1 ]]; then
+  echo "usage: tests/run.sh <ubuntu:24.04|debian:13>" >&2
+  exit 2
+fi
+
+image=$1
+role=$(cd "$(dirname "$0")/.." && pwd)
+tag="ansible-role-mongodb-test:${image//:/-}"
+options=(--privileged --cgroupns=private --tmpfs /run --tmpfs /tmp)
+build=(--build-arg "IMAGE=$image")
+if [[ $image == debian:* ]]; then
+  options+=(--platform linux/amd64)
+  build+=(--platform linux/amd64)
+fi
+
+docker build --quiet "${build[@]}" --tag "$tag" "$role/tests"
+container=$(docker run --detach "${options[@]}" --volume "$role:/role:ro" "$tag")
+trap 'docker rm --force "$container" >/dev/null' EXIT
+
+docker exec "$container" timeout 60 bash -c '
+  until [[ -S /run/systemd/private ]]; do sleep 1; done
+  systemctl is-system-running --wait || true
+' || {
+  docker logs "$container"
+  echo "FAILED: systemd does not start in $image" >&2
+  exit 1
+}
+docker exec "$container" /role/tests/cases.sh
