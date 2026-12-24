@@ -17,7 +17,7 @@
   register: __mongodb_compared
   failed_when:
     - __mongodb_compared is failed
-    - "'Authentication failed' not in __mongodb_compared.msg"
+    - __mongodb_compared.msg is not search(__mongodb_login_failed)
 
 - name: Check that a changed admin user comes with its authentication restrictions
   ansible.builtin.assert:
@@ -45,9 +45,9 @@
   failed_when:
     - __mongodb_without_login is failed
     - >-
-      'not authorized' not in __mongodb_without_login.msg
+      __mongodb_without_login.msg is not search(__mongodb_not_authorized)
       or mongodb_admin_user.authentication_restrictions | default([]) | length == 0
-  when: "'Authentication failed' in __mongodb_compared.msg | default('')"
+  when: __mongodb_compared.msg | default('') is search(__mongodb_login_failed)
 
 - name: Create the first user before its authentication restrictions
   community.mongodb.mongodb_user:
@@ -61,7 +61,7 @@
   environment:
     HOME: /nonexistent
   register: __mongodb_first_user
-  when: "'not authorized' in __mongodb_without_login.msg | default('')"
+  when: __mongodb_without_login.msg | default('') is search(__mongodb_not_authorized)
 
 - name: Apply the admin user's settings with its login
   community.mongodb.mongodb_user: *mongodb_admin_user

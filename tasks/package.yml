@@ -32,12 +32,14 @@
       If MongoDB was removed and its data may go, purge mongodb-org-server.
 
 - name: Look for other MongoDB package sources
-  ansible.builtin.command:
-    cmd: >-
-      find -L /etc/apt -maxdepth 2 -type f ! -name ansible-role-mongodb.sources
-      ( -path /etc/apt/sources.list -o -path '/etc/apt/sources.list.d/*.list'
-      -o -path '/etc/apt/sources.list.d/*.sources' )
-      -exec sed -nE '\@^[^#]*://repo\.mongodb\.org([:/[:space:]]|$)@F' {} +
+  ansible.builtin.shell: |
+    set -e
+    own=/etc/apt/sources.list.d/ansible-role-mongodb.sources
+    for file in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+      if [ ! -f "$file" ] || [ "$file" = "$own" ]; then continue; fi
+      uris=$(apt-get update --print-uris -o Dir::Etc::sourceparts=/dev/null -o Dir::Etc::sourcelist="$file")
+      case $uris in *://repo.mongodb.org[:/]*) echo "$file" ;; esac
+    done
   register: __mongodb_other_sources
   changed_when: false
   check_mode: false
@@ -46,8 +48,9 @@
   ansible.builtin.assert:
     that: __mongodb_other_sources.stdout | length == 0
     fail_msg: >-
-      The role adds MongoDB's package source itself, and apt stops working when two files name it.
-      Remove it from {{ __mongodb_other_sources.stdout_lines | unique | join(', ') }}.
+      The role adds MongoDB's package source itself, and apt stops working when two entries name it
+      with different keys. Remove or disable the MongoDB entry, and only that one, in
+      {{ __mongodb_other_sources.stdout_lines | join(', ') }}.
 
 - name: Add the MongoDB package source
   ansible.builtin.deb822_repository:

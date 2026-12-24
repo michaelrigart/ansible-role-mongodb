@@ -102,11 +102,11 @@ admin user keeps the tag `configuration`, and the input check always runs.
   the role stops before it changes the package source, and says to upgrade by hand or set the
   variable. That includes an installation that broke off halfway, and a server that was removed but
   not purged, whose data can still be there.
-- **Source check.** When another file that `apt` reads, also through a link, has a source on the
-  host `repo.mongodb.org` outside a comment, the role stops before it installs or writes anything,
-  and names the file. MongoDB's own instructions create such a file. Next to the role's source it
-  stops every `apt` command on the server, because the two name different keys. A mirror has another
-  address and can stay, also with that name in its path.
+- **Source check.** The role asks `apt` for the addresses it reads from each of its source files
+  alone, without the role's own (`apt-get update --print-uris`). When one is on the host
+  `repo.mongodb.org`, the role stops before it installs or writes anything, and names the file.
+  MongoDB's own instructions create one. Next to the role's source it stops every `apt` command on
+  the server, because the two name different keys. A disabled entry and a mirror can stay.
 - **Packages.** `deb822_repository` writes `ansible-role-mongodb.sources`, a name that no other tool
   uses, with its own signing key, for the host's distribution and release. `install_python_debian:
   true` lets it fetch the library it needs, which a minimal host lacks. Two new variables:
@@ -117,7 +117,7 @@ admin user keeps the tag `configuration`, and the input check always runs.
   the new source would miss MongoDB, and a corrected key must reach the source first. The role asks
   `apt` for `mongodb_pkg_version`, or else for the pattern `<series>.*`, so that another repository
   with a newer MongoDB cannot move the server to another series. If the server's own preferences
-  give another version of a package a priority above 1000, a new server is refused, and on an
+  give a version of another series a priority above 1000, a new server is refused, and on an
   installed one that package is not upgraded. With `present` and no version, it asks only for
   packages that are not installed yet. `python3-pymongo` is installed only when there is an admin
   user.
@@ -167,7 +167,7 @@ Each goes in the README.
 | MongoDB 9.0 from MongoDB's current repository; `mongodb_series` and `mongodb_apt_key_url` | the old source serves nothing for these systems |
 | The role stops on a server whose installed series is not `mongodb_series`, also when it was removed but not purged; an older server sets both variables | MongoDB upgrades one major version at a time, which the role does not do |
 | Debian 13 needs amd64 | MongoDB publishes no arm64 packages for it |
-| The role stops when another file that `apt` reads names MongoDB's repository | two sources for one series stop every `apt` command on the server |
+| The role stops when `apt` has another active source on MongoDB's host | two sources for one series stop every `apt` command on the server |
 | No default admin password | the role now does create that user, and `1234` is public |
 | A failure to create or log in as the admin user stops the run | it was hidden |
 | The admin user is managed over `localhost` without TLS; a server that does not allow that, or a new replica set member, needs `mongodb_admin_user: {}` | the connection is as before, but its failure was hidden |
@@ -179,7 +179,7 @@ Each goes in the README.
 | The role does not use a login from `~/.mongodb.cnf` | the login in `mongodb_admin_user` decides |
 | `mongodb_service_state: stopped` keeps MongoDB stopped after a configuration change | the restart at the end of the play started it again |
 | `mongodb_pkg_version` and `mongodb_pkg_state` cover all server packages; the version must be an exact one of `mongodb_series` | they had no effect on the server |
-| `apt` is asked only for versions of `mongodb_series`; when its preferences give another version of a package a priority above 1000, `latest` does not upgrade that package, and a new server is refused | another repository could move the server to another series |
+| `apt` is asked only for versions of `mongodb_series`; when its preferences give a version of another series a priority above 1000, `latest` does not upgrade that package, and a new server is refused | another repository could move the server to another series |
 | The role restarts MongoDB itself, not at the end of the play, whenever it runs with an older version or configuration than the one on disk | the admin user step needs the new configuration, and an upgrade would otherwise not be live |
 | The play must gather facts | the package source depends on the system |
 | `mongodb_pkg_state` defaults to `present`; only that and `latest` are allowed | Ansible removed `installed`, and `absent` would now remove the server |
@@ -234,9 +234,10 @@ starts it, runs the cases inside it and removes the container. The image has no 
     configuration succeeds, and systemd's start time of the service shows it was never started. An
     attempt to reach the admin user would fail this case, because nothing listens.
 12. **Another MongoDB source,** in a linked file: the role stops, names the file and does not write
-    its own source. With that line commented out, and a copy in a folder that `apt` does not read,
-    the run succeeds. MongoDB has no users then, so this run also creates the first one, with
-    authentication restrictions, although `~/.mongodb.cnf` holds a login that does not work.
+    its own source. With that line commented out, a copy in a folder that `apt` does not read and a
+    disabled source, the run succeeds. MongoDB has no users then, so this run also creates the first
+    one, with authentication restrictions and a password that is part of both error texts, although
+    `~/.mongodb.cnf` holds a login that does not work.
 13. **MongoDB 8.0, only on Ubuntu:** after MongoDB and its data are removed, a run with only the
     series set fails, and a run with both variables then gives a server of series 8.0 with a working
     admin login.
@@ -267,7 +268,7 @@ system. `tests/test.yml` applies the checkout it sits in, whatever that folder i
 | Risk | Caught by |
 |---|---|
 | MongoDB drops the `key = value` format in a later series | the default series is fixed; cases 2 and 5 when it changes |
-| The refused login is recognised by the text "Authentication failed" | case 2 fails if the text changes; the run then stops and hides nothing |
+| A refused login and a server without users are recognised by MongoDB's error text or code; Ansible hides the password in that message, also inside a word | cases 2 and 12, with a password that is part of both texts; without a match the run stops and hides nothing |
 | `python3-pymongo` 3.11 is older than MongoDB 9.0 supports officially | cases 2, 5 and 6 on Ubuntu |
 | A second MongoDB source, added by hand, stops `apt` | the source check, case 12 |
 | Another repository offers a newer series than `mongodb_series` | the version pattern, cases 4 and 13 |
@@ -292,12 +293,13 @@ system. `tests/test.yml` applies the checkout it sits in, whatever that folder i
    getting its first user. To reverse: drop `environment` from the two tasks without a login in
    `tasks/admin_user.yml`.
 
-3. **The role stops when another file names MongoDB's repository.** MongoDB's own instructions add
-   one. With the role's source beside it, `apt` refuses every command on the server, security
-   updates included (tested on Ubuntu 24.04). Options: only warn in the README, remove the other
-   file, or stop. Taken: stop before anything changes and name the file, because the damage reaches
-   beyond MongoDB, and deleting a file that somebody else wrote is not the role's call. To reverse:
-   drop the two tasks about other sources from `tasks/package.yml`.
+3. **The role stops when `apt` has another source for MongoDB's repository.** MongoDB's own
+   instructions add one. With the role's source beside it, `apt` refuses every command on the
+   server, security updates included (tested on Ubuntu 24.04). Options: only warn in the README,
+   remove the other source, or stop. Taken: stop before anything changes and name the file, because
+   the damage reaches beyond MongoDB, and deleting a file that somebody else wrote is not the role's
+   call. To reverse: drop the two tasks about package sources, before the one that adds it, from
+   `tasks/package.yml`.
 4. **Changing an existing admin user needs its authentication restrictions.** The module clears
    restrictions that it is not given, so a run would silently let a restricted `root` log in from
    anywhere. No module shows them. Options: only warn in the README, read them with `mongosh`, which

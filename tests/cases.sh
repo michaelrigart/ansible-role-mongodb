@@ -297,10 +297,12 @@ grep -qF "$other_source" "$output" || fail 'the message does not name the other 
 mkdir /etc/apt/sources.list.d/archive
 cp /root/managed.list /etc/apt/sources.list.d/archive/
 sed -i 's/^/# /' /root/managed.list
+printf '%s\n' 'Types: deb' 'URIs: https://repo.mongodb.org/apt/other' 'Suites: stable' \
+  'Components: main' 'Enabled: no' >/etc/apt/sources.list.d/disabled.sources
 stored_login first
-apply -e "$(admin 12345 '' '' "$local")"
+apply -e "$(admin '"uth"' '' '' "$local")"
 rm /root/.mongodb.cnf
-expect 'the restrictions' "$(restrictions 12345)" "$local"
+expect 'the restrictions' "$(restrictions uth)" "$local"
 
 if grep -q '^ID=ubuntu$' /etc/os-release; then
   begin '13: MongoDB 8.0'

@@ -20,3 +20,7 @@ __mongodb_port: >-
   | map('trim') | first | default(27017) }}
 __mongodb_manage_admin_user: '{{ mongodb_admin_user | default({}, true) | length > 0 }}'
 __mongodb_admin_roles: "{{ mongodb_admin_user.roles | default('readWrite,dbAdmin,userAdmin') }}"
+__mongodb_login_failed: >-
+  Authentication failed|'code': 18,
+__mongodb_not_authorized: >-
+  not authorized|'code': 13,

@@ -254,9 +254,11 @@ __mongodb_port: >-
     the login still works;
   - case 12, another source: without the role's own source file, and with a link
     `mongodb-org-9.0.list` to a file elsewhere that names `repo.mongodb.org`, `refuse`; the output
-    names the link and the role's file is still absent. With `# ` in front of that line, and the
-    line itself in `/etc/apt/sources.list.d/archive/`, `apply` with `[{clientSource: [127.0.0.1]}]`,
-    which `mongosh` then shows, and with a `/root/.mongodb.cnf` whose login does not work;
+    names the link and the role's file is still absent. With `# ` in front of that line, the line
+    itself in `/etc/apt/sources.list.d/archive/`, and a `disabled.sources` for the same host with
+    `Enabled: no`, `apply` with the password `uth`, which is part of both error texts, and
+    `[{clientSource: [127.0.0.1]}]`, which `mongosh` then shows, and with a `/root/.mongodb.cnf`
+    whose login does not work;
   - case 13, only when `/etc/os-release` says `ubuntu`: purge the MongoDB packages and remove
     `/var/lib/mongodb` and the source file. `refuse` with `mongodb_series: '8.0'` alone; `apply`
     with also `mongodb_apt_key_url: https://pgp.mongodb.com/server-8.0.asc`; `versions` is one
@@ -280,16 +282,17 @@ __mongodb_port: >-
   `assert` that `mongodb_pkg_state` is `present` or `latest` and that `mongodb_pkg_version` is empty
   or an exact version of the series, without a wildcard. The series check passes only without a
   server (`not-installed` or no output) or with one of the series, whatever its status; `dpkg-query`
-  may exit 0 or 1. After the series check, one command prints the files that name the repository:
-  `find -L /etc/apt -maxdepth 2`, only `/etc/apt/sources.list` and `*.list` and `*.sources` directly
-  in `/etc/apt/sources.list.d`, without the role's own file, with `-exec sed -nE
-  '\@^[^#]*://repo\.mongodb\.org([:/[:space:]]|$)@F' {} +`. It succeeds without a match and fails
-  when a file cannot be read. Then an `assert` that it printed nothing, whose message names the
-  files. The source is `ansible-role-mongodb`. After it one task refreshes the package lists, never
-  changed; then `python3-pymongo`; then the MongoDB packages. Neither refreshes again. The last one
-  asks for `=<mongodb_pkg_version>` or else `=<series>.*` of each package, and with `present` and no
-  version only of those that `dpkg-query` does not show as `installed`: with a pattern, the module
-  would upgrade the others.
+  may exit 0 or 1. After the series check, a shell loop over `/etc/apt/sources.list` and the
+  `*.list` and `*.sources` files of `/etc/apt/sources.list.d`, without the role's own, runs `apt-get
+  update --print-uris` with that file as `Dir::Etc::sourcelist` and `/dev/null` as
+  `Dir::Etc::sourceparts`, and prints the file when an address has `://repo.mongodb.org` and a `/`
+  or `:` behind it, also in check mode. Then an `assert` that it printed nothing, whose message
+  names the files. Not `apt-get indextargets`: it leaves out sources that were never downloaded. The
+  source is `ansible-role-mongodb`. After it one task refreshes the package lists, never changed;
+  then `python3-pymongo`; then the MongoDB packages. Neither refreshes again. The last one asks for
+  `=<mongodb_pkg_version>` or else `=<series>.*` of each package, and with `present` and no version
+  only of those that `dpkg-query` does not show as `installed`: with a pattern, the module would
+  upgrade the others.
 - [x] **Step 4: `tasks/main.yml`:** before the restart, with its tags, a task that prints the files
   of `/etc/mongod.conf` and `/usr/bin/mongod` with `find -newerct <start>`, where the start is
   `systemctl show mongod --property=ActiveEnterTimestamp --value --timestamp=us+utc`, and nothing
@@ -305,9 +308,11 @@ __mongodb_port: >-
   `tasks/admin_user.yml` has five tasks: compare with the login and `check_mode: true`, passing
   `authentication_restrictions`, omitted when the key is missing; an `assert` that stops when a
   present user would change and the key is missing, whose message names the key and `[]`; the task
-  without a login, only after a refused one, which does not fail on "not authorized" when there are
-  restrictions; after that answer the same task without them; and the arguments of the first task
-  for real, when it found a change or after the fourth.
+  without a login, only after a refused one (`Authentication failed` or `'code': 18,`), which does
+  not fail on `not authorized` or `'code': 13,` when there are restrictions; two marks each, because
+  Ansible hides the password in messages, also inside a word; after that answer the same task
+  without them; and the arguments of the first task for real, when it found a change or after the
+  fourth.
 - [x] **Step 6: `tests/run.sh`** gives systemd 60 seconds in all to start and finish booting, then
   prints the container's log and fails; both CI jobs get `timeout-minutes: 30`.
 - [x] **Step 7: `README.md`:** the new rows of the spec's Changes for users; `mongodb_conf` takes
@@ -323,8 +328,8 @@ __mongodb_port: >-
   `mongodb_pkg_state`, on `mongodb_pkg_version` and on its wildcards (1), the host in the source
   search (4), the pattern for `latest` (4) and for a new server (13), the installed packages left
   out (4), the other home directory in both tasks without a login (12, on Debian), the source check
-  (12), its `[^#]*` (12), its `-L` (12), its depth limit (12), the series in the suite (13), the key
-  variable (13), the refresh before the source (13).
+  (12), the role's own source left out of it (3), the second mark of each error (12), the series in
+  the suite (13), the key variable (13), the refresh before the source (13).
 - [x] **Step 9: Commit:** `Stop on another MongoDB source and restart by comparing times`.
 
 ## Finish
