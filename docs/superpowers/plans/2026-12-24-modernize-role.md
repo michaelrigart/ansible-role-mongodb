@@ -236,46 +236,57 @@ __mongodb_port: >-
 
 - [ ] **Step 1: Tests first.** In `tests/cases.sh`, count the cases for the last line, and:
   - case 3: after the run on port 27018, keep a copy of `/etc/mongod.conf`; back on 27017, put the
-    copy in place without a restart and run for 27018 again: `login first 27018` works;
-  - case 5: `port=27018 # moved` and `logpath=/var/log/mongodb/other.log # moved`; the logrotate file
-    has the exact line `/var/log/mongodb/other.log {`; in `tests/test.yml` the caller also notifies
-    `mongodb_restart`;
-  - case 6: `authentication_restrictions: [{clientSource: [127.0.0.1]}]`, which `mongosh` then
-    shows on the user;
+    copy in place without a restart and run for 27018 again: `login first 27018` works; the run for
+    27017 comes again before the check with a stopped server;
+  - case 5: `port=27018 # moved` and `logpath=/var/log/mongodb/other.log # moved`; the logrotate
+    file has the exact line `/var/log/mongodb/other.log {`; in `tests/test.yml` the caller also
+    notifies `mongodb_restart`;
+  - case 6, always with `--tags configuration`: the new roles without `authentication_restrictions`,
+    `refuse`: the output names the key and the roles are the old ones. With `[{clientSource:
+    [127.0.0.1]}]`, `apply`: `mongosh` shows the new roles and that restriction. With
+    `[{clientSource: [127.0.0.1, 10.0.0.0/8]}]` and nothing else changed, `apply`: it shows the new
+    restriction; again: `changed=0`. Without the key and with the first roles, `refuse`, and the
+    restriction is still there;
   - case 12, another source: without the role's own source file, and with a link
     `mongodb-org-9.0.list` to a file elsewhere that names `repo.mongodb.org`, `refuse`; the output
-    names the link and the role's file is still absent. With `# ` in front of that line, `apply`;
+    names the link and the role's file is still absent. With `# ` in front of that line, and the
+    line itself in `/etc/apt/sources.list.d/archive/`, `apply`;
   - case 13, only when `/etc/os-release` says `ubuntu`: purge the MongoDB packages and remove
-    `/var/lib/mongodb` and the source file. `refuse` with `mongodb_series: '8.0'` alone; `apply` with
-    also `mongodb_apt_key_url: https://pgp.mongodb.com/server-8.0.asc`; `versions` starts with `8.0.`
-    and the login works.
-- [ ] **Step 2: See cases 3, 5, 6 and 12 fail** on the present role, each on its own.
+    `/var/lib/mongodb` and the source file. `refuse` with `mongodb_series: '8.0'` alone; `apply`
+    with also `mongodb_apt_key_url: https://pgp.mongodb.com/server-8.0.asc`; `versions` starts with
+    `8.0.` and the login works.
+- [ ] **Step 2: See case 5 fail** on the present role; the reverts in step 8 show it for the others.
 - [ ] **Step 3: `tasks/package.yml`:** no service facts and no `__mongodb_was_running`. After the
-  series check, `grep -RlsE '^[^#]*repo\.mongodb\.org'` over `/etc/apt/sources.list` and
-  `/etc/apt/sources.list.d`, only `*.list` and `*.sources`, without the role's own file; then an
-  `assert` that it printed nothing, whose message names the files. The source is
+  series check, one command prints the files that name the repository: `find -L /etc/apt -maxdepth
+  2`, only `/etc/apt/sources.list` and `*.list` and `*.sources` directly in
+  `/etc/apt/sources.list.d`, without the role's own file, with `-exec sed -n
+  '/^[^#]*repo\.mongodb\.org/F' {} +`. It succeeds without a match and fails when a file cannot be
+  read. Then an `assert` that it printed nothing, whose message names the files. The source is
   `ansible-role-mongodb`. After it one task refreshes the package lists, never changed; then
   `python3-pymongo`; then the MongoDB packages. Neither refreshes again.
-- [ ] **Step 4: `tasks/main.yml`:** before the restart, with its tags, a task that prints the files of
-  `/etc/mongod.conf` and `/usr/bin/mongod` with `find -newerct <start>`, where the start is
+- [ ] **Step 4: `tasks/main.yml`:** before the restart, with its tags, a task that prints the files
+  of `/etc/mongod.conf` and `/usr/bin/mongod` with `find -newerct <start>`, where the start is
   `systemctl show mongod --property=ActiveEnterTimestamp --value --timestamp=us+utc`, and nothing
   when `mongod` is not active. The restart runs when `mongod.conf` was written or that task printed
   a file.
-- [ ] **Step 5: `vars/main.yml`:** `__mongodb_port` and `__mongodb_log_path` drop a comment behind the
-  value; `__mongodb_manage_admin_user` holds "there is an admin user" and `__mongodb_admin_roles` the
-  roles with their fallback, each used wherever the rule was repeated. `tasks/admin_user.yml` passes
-  `authentication_restrictions`, omitted when the key is missing.
+- [ ] **Step 5: `vars/main.yml`:** `__mongodb_port` and `__mongodb_log_path` drop a comment behind
+  the value; `__mongodb_manage_admin_user` holds "there is an admin user" and
+  `__mongodb_admin_roles` the roles with their fallback, each used wherever the rule was repeated.
+  `tasks/admin_user.yml` passes `authentication_restrictions`, omitted when the key is missing. Its
+  first task runs in check mode when Ansible does, or when the state is `present` and the key is
+  missing; an `assert` after it then stops when that task reports a change, and its message names
+  the key and `[]`.
 - [ ] **Step 6: `tests/run.sh`** gives systemd 60 seconds to start, then prints the container's log
   and fails; both CI jobs get `timeout-minutes: 30`.
 - [ ] **Step 7: `README.md`:** the new rows of the spec's Changes for users; `mongodb_conf` takes
   `key = value` lines, from which the role reads `port` and `logpath`; the warning about pymongo on
   Ubuntu is harmless; the first `ansible` version with the collection is not named.
-- [ ] **Step 8: See it pass** on both systems. Then revert each of these alone, and the ones of
-  Task 2 that changed: `/etc/mongod.conf` in the comparison (3), `/usr/bin/mongod` in it (4), the
-  check that MongoDB is active (4), the comment behind the port and behind the log path (5),
-  `listen` on the handler (5), the restrictions (6), the source check (12), its `[^#]*` (12), `-R`
-  as `-r` (12), the series in the suite (13), the key variable (13), the refresh before the source
-  (13).
+- [ ] **Step 8: See it pass** on both systems. Then revert each of these alone, and the ones of Task
+  2 that changed: `/etc/mongod.conf` in the comparison (3), `/usr/bin/mongod` in it (4), the check
+  that MongoDB is active (4), the comment behind the port and behind the log path (5), `listen` on
+  the handler (5), the restrictions in the first user task (6), the assert on the missing key (6),
+  the source check (12), its `[^#]*` (12), its `-L` (12), its depth limit (12), the series in the
+  suite (13), the key variable (13), the refresh before the source (13).
 - [ ] **Step 9: Commit:** `Stop on another MongoDB source and restart by comparing times`.
 
 ## Finish

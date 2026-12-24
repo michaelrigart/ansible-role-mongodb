@@ -127,8 +127,10 @@ admin user keeps the tag `configuration`, and the input check always runs.
   line in `mongodb_conf`, read the same way, otherwise 27017. The module waits up to 30 seconds for
   MongoDB to answer. It connects to `localhost` without TLS, as today; a server that does not allow
   that needs `mongodb_admin_user: {}`. The module also sets the user's authentication restrictions,
-  to none by default; an optional key `authentication_restrictions` in `mongodb_admin_user` passes
-  them on.
+  and clears them when it gets none. So an optional key `authentication_restrictions` in
+  `mongodb_admin_user` passes them on, and without that key step 1 only asks the module whether it
+  would change the user. If it would, the role stops before the change and asks for the key, `[]`
+  for none.
   1. Log in as the admin user, in its own `database`, and apply its roles or its `state: absent`.
      This uses `update_password: on_create`, so an unchanged user is not rewritten. A refused login
      is not yet an error; anything else is.
@@ -137,8 +139,8 @@ admin user keeps the tag `configuration`, and the input check always runs.
      with `on_create` the module would first look the user up, which MongoDB refuses there. On any
      other server with `auth = true` this step fails and the run stops, also for `state: absent`: a
      refused login does not prove that the user is gone. Without `auth = true` it works and sets the
-     password, as today. The module would by itself read a login from `~/.mongodb.cnf`; this step
-     gets another home directory, so that it cannot.
+     password, roles and restrictions, as today. The module would by itself read a login from
+     `~/.mongodb.cnf`; this step gets another home directory, so that it cannot.
 - **Handlers.** One, `Restart mongod`, that listens to `mongodb_restart`, for playbooks that notify
   it. The role itself no longer does.
 - **Metadata.** Ubuntu `noble`, Debian `trixie`, `min_ansible_version: '2.21'`, `galaxy_tags`.
@@ -156,7 +158,7 @@ Each goes in the README.
 | No default admin password | the role now does create that user, and `1234` is public |
 | A failure to create or log in as the admin user stops the run | it was hidden |
 | The admin user is managed over `localhost` without TLS; a server that does not allow that, or a new replica set member, needs `mongodb_admin_user: {}` | the connection is as before, but its failure was hidden |
-| The admin user gets exactly the configured roles, and the authentication restrictions in the new key `authentication_restrictions`; without that key it has none | the module sets both, and the role now does log in |
+| Changing an existing admin user needs the new key `authentication_restrictions` in `mongodb_admin_user`, `[]` for none; the user then has exactly the configured roles and restrictions | the role now does log in, and the module clears restrictions that it is not given |
 | A new admin password is set in MongoDB first, then in the variable | the role logs in with it |
 | After `state: absent` has worked, set `mongodb_admin_user: {}`; a second run with it stops | the role cannot log in to confirm that the user is gone |
 | With `mongodb_service_state: stopped` the admin user is not created, changed or removed until a run with `started` | the service now comes before the user |
@@ -190,8 +192,10 @@ starts it, runs the cases inside it and removes the container. The image has no 
 5. **Another port:** MongoDB restarts on it and the same admin login works there. The `port` and
    `logpath` lines end in a comment. In the same play, a handler of the caller that was notified
    before the role is still waiting when the role ends, and the caller can notify `mongodb_restart`.
-6. **Changed roles:** the admin user has exactly the new roles and the given authentication
-   restrictions.
+6. **Changed admin user:** new roles without `authentication_restrictions` stop the run and change
+   nothing; with that key the user has exactly the new roles and restrictions. Restrictions alone
+   can change, the same run again gives `changed=0`, and a run without the key then stops and keeps
+   them.
 7. **Another password:** with `auth = true` the run fails and the old password still works, also
    when `~/.mongodb.cnf` holds a working login; without `auth = true` the run succeeds and only the
    new password works once it is back.
@@ -205,7 +209,8 @@ starts it, runs the cases inside it and removes the container. The image has no 
     configuration succeeds, and systemd's start time of the service shows it was never started. An
     attempt to reach the admin user would fail this case, because nothing listens.
 12. **Another MongoDB source,** in a linked file: the role stops, names the file and does not write
-    its own source. With that line commented out, the run succeeds.
+    its own source. With that line commented out, and a copy in a folder that `apt` does not read,
+    the run succeeds.
 13. **MongoDB 8.0, only on Ubuntu:** after MongoDB and its data are removed, a run with only the
     series set fails, and a run with both variables then gives a server of series 8.0 with a working
     admin login.
@@ -266,9 +271,11 @@ system. `tests/test.yml` applies the checkout it sits in, whatever that folder i
    file, or stop. Taken: stop before anything changes and name the file, because the damage reaches
    beyond MongoDB, and deleting a file that somebody else wrote is not the role's call. To reverse:
    drop the two tasks about other sources from `tasks/package.yml`.
-4. **An optional key for the admin user's authentication restrictions.** The module clears
+4. **Changing an existing admin user needs its authentication restrictions.** The module clears
    restrictions that it is not given, so a run would silently let a restricted `root` log in from
-   anywhere. No module shows them, so the role cannot keep or report them by itself. Options: only
-   warn in the README, read them with `mongosh`, which puts the password on a command line, or pass
-   on a key. Taken: pass on `authentication_restrictions`, and name the default in the README. To
-   reverse: drop the key from `tasks/admin_user.yml`.
+   anywhere. No module shows them. Options: only warn in the README, read them with `mongosh`, which
+   puts the password on a command line, or stop when a change is due and the key
+   `authentication_restrictions` is missing. Taken: stop. The cost is one more key for whoever
+   changes the roles of an existing user; a new server and an unchanged user do not need it. A
+   server without `auth = true` is not covered: there the role sets everything, as today. To
+   reverse: drop the check and the `check_mode` line from `tasks/admin_user.yml`.
