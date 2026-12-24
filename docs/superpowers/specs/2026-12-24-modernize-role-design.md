@@ -284,7 +284,7 @@ system. `tests/test.yml` applies the checkout it sits in, whatever that folder i
    so the step that should work without a login could change or remove a user with someone else's.
    Options: allow it and say so in the README, or shut it off. Taken: shut it off, so that the
    variables alone decide what the role may do, and a leftover file cannot stop a new server from
-   getting its first user. To reverse: drop `environment` from the task without a login in
+   getting its first user. To reverse: drop `environment` from the two tasks without a login in
    `tasks/admin_user.yml`.
 
 3. **The role stops when another file names MongoDB's repository.** MongoDB's own instructions add
@@ -305,3 +305,10 @@ system. `tests/test.yml` applies the checkout it sits in, whatever that folder i
    them would then lock the only user out, because MongoDB does not check the addresses when a user
    is updated. So the role checks them itself before it changes anything. To reverse: drop that
    check from `tasks/main.yml` and the one on the missing key from `tasks/admin_user.yml`.
+5. **The package variables can neither remove a server nor move it to another series.** They now
+   reach the server, so `mongodb_pkg_state: absent` would remove it, and a pinned version, or a
+   newer series in another repository, would get past the series check. Options: only warn in the
+   README, or refuse. Taken: refuse. `mongodb_pkg_state` is `present` or `latest`,
+   `mongodb_pkg_version` belongs to `mongodb_series`, and the role asks `apt` only for versions of
+   that series. The cost: whoever pins a version of another series also sets `mongodb_series`. To
+   reverse: drop the first task and the version pattern from `tasks/package.yml`.
