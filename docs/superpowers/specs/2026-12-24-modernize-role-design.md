@@ -93,11 +93,13 @@ parts use `import_tasks`, so the tags `package`, `configuration` and `service` k
 admin user keeps the tag `configuration`, and the input check always runs.
 
 - **Input check.** When `mongodb_admin_user` is not empty, its `password` must not be empty, and its
-  restrictions must be ones that MongoDB can read and that let the role log in. Both fail before
-  anything is installed. `mongodb_admin_user: {}` still means "no admin user".
-- **Series check.** When `mongodb-org-server` is installed, also when an installation broke off
-  halfway, and its series is not `mongodb_series`, the role stops before it changes the package
-  source, and says to upgrade by hand or set the variable.
+  restrictions must be ones that MongoDB can read and that let the role log in. `mongodb_pkg_state`
+  must be `present` or `latest`: it now reaches the server, so another value could remove it. All of
+  this fails before anything is installed. `mongodb_admin_user: {}` still means "no admin user".
+- **Series check.** When `dpkg` knows `mongodb-org-server`, and its series is not `mongodb_series`,
+  the role stops before it changes the package source, and says to upgrade by hand or set the
+  variable. That includes an installation that broke off halfway, and a server that was removed but
+  not purged, whose data can still be there.
 - **Source check.** When another file that `apt` reads, also through a link, names
   `repo.mongodb.org` outside a comment, the role stops before it installs or writes anything, and
   names the file. MongoDB's own instructions create such a file. Next to the role's source it stops
@@ -138,11 +140,13 @@ admin user keeps the tag `configuration`, and the input check always runs.
      with `on_create` the module would first look the user up, which MongoDB refuses there. On any
      other server with `auth = true` this step fails and the run stops, also for `state: absent`: a
      refused login does not prove that the user is gone. Without `auth = true` it works and sets the
-     password and roles, and clears the restrictions, as today. The module would by itself read a
-     login from `~/.mongodb.cnf`; this step gets another home directory, so that it cannot.
-  3. Apply the settings with the login, with `update_password: on_create`: when step 1 found a
-     difference, or after step 2 when there are restrictions to set. MongoDB refuses restrictions on
-     a first user that is created without a login.
+     password, roles and restrictions, as today, and clears restrictions that it is not given. The
+     module would by itself read a login from `~/.mongodb.cnf`; this step gets another home
+     directory, so that it cannot.
+  3. Only when MongoDB refused step 2 and there are restrictions: step 2 without them. MongoDB does
+     not let the first user of a server have any.
+  4. Apply the settings with the login, with `update_password: on_create`: when step 1 found a
+     difference, or after step 3.
 - **Handlers.** One, `Restart mongod`, that listens to `mongodb_restart`, for playbooks that notify
   it. The role itself no longer does.
 - **Metadata.** Ubuntu `noble`, Debian `trixie`, `min_ansible_version: '2.21'`, `galaxy_tags`.
@@ -154,7 +158,7 @@ Each goes in the README.
 | Change | Why |
 |---|---|
 | MongoDB 9.0 from MongoDB's current repository; `mongodb_series` and `mongodb_apt_key_url` | the old source serves nothing for these systems |
-| The role stops on a server whose installed series is not `mongodb_series`; an older server sets both variables | MongoDB upgrades one major version at a time, which the role does not do |
+| The role stops on a server whose installed series is not `mongodb_series`, also when it was removed but not purged; an older server sets both variables | MongoDB upgrades one major version at a time, which the role does not do |
 | Debian 13 needs amd64 | MongoDB publishes no arm64 packages for it |
 | The role stops when another file that `apt` reads names MongoDB's repository | two sources for one series stop every `apt` command on the server |
 | No default admin password | the role now does create that user, and `1234` is public |
@@ -170,9 +174,10 @@ Each goes in the README.
 | `mongodb_pkg_version` and `mongodb_pkg_state` cover all server packages | they had no effect on the server |
 | The role restarts MongoDB itself, not at the end of the play, whenever it runs with an older version or configuration than the one on disk | the admin user step needs the new configuration, and an upgrade would otherwise not be live |
 | The play must gather facts | the package source depends on the system |
-| `mongodb_pkg_state` defaults to `present`; `installed` is an error | Ansible removed it |
+| `mongodb_pkg_state` defaults to `present`; only that and `latest` are allowed | Ansible removed `installed`, and `absent` would now remove the server |
 | `mongodb_pymongo_ppa_repo` is gone | the PPA has nothing for these systems |
 | `mongodb_reload` is gone | the service cannot reload |
+| Needs `ca-certificates`, and `logrotate` for log rotation; a normal installation has both | as before, but it was not said |
 | Needs `community.mongodb`, 1.8.1 or later for a run without deprecation warnings | the user module left ansible-core |
 
 ## Tests
@@ -183,8 +188,8 @@ starts it, runs the cases inside it and removes the container. The image has no 
 `[DEPRECATION WARNING]` fails.
 
 1. **Refused settings:** without a password, and with restrictions that are no list, hold a name or
-   a wrong range, or keep out `127.0.0.1`, the role stops with a message that says so, and no
-   MongoDB package is installed.
+   a wrong range, or keep out `127.0.0.1`, or with `mongodb_pkg_state: absent`, the role stops with
+   a message that says so, and no MongoDB package is installed.
 2. **New server, pinned to 9.0.7:** one run gives all server packages at 9.0.7, a service that is
    running and enabled, a port open on 127.0.0.1 only, a refused command without a login, and an
    admin login with exactly the configured roles.
@@ -193,22 +198,23 @@ starts it, runs the cases inside it and removes the container. The image has no 
    live after the next run.
 4. **Upgrades with only the tag `package`:** a stopped server goes to 9.0.8 and stays stopped. A
    running one, with `mongodb_pkg_state: latest`, then runs a version newer than 9.0.8. With
-   `mongodb_series: '8.0'` the role stops, also when `dpkg` calls the server half-configured, and
-   the server and its package source are unchanged.
+   `mongodb_series: '8.0'` the role stops, also when `dpkg` calls the server half-configured or
+   removed but not purged, and the server and its package source are unchanged.
 5. **Another port:** MongoDB restarts on it and the same admin login works there. The `port` and
    `logpath` lines end in a comment. In the same play, a handler of the caller that was notified
    before the role is still waiting when the role ends, and the caller can notify `mongodb_restart`.
 6. **Changed admin user:** new roles without `authentication_restrictions` stop the run and change
    nothing; with that key the user has exactly the new roles and restrictions. Restrictions alone
-   can change, the same run again gives `changed=0`, and a run without the key then stops and keeps
-   them.
+   can change, the same run again gives `changed=0`, and a run without the key, with nothing else
+   changed, then stops and keeps them.
 7. **Another password:** with `auth = true` the run fails and the old password still works, also
    when `~/.mongodb.cnf` holds a working login; without `auth = true` the run succeeds and sets the
    given authentication restrictions, and once it is back only the new password works and they are
    still there.
 8. **Log rotation:** a forced rotation leaves a compressed copy, and MongoDB keeps writing to its
    log.
-9. **Empty `mongodb_admin_user` and `mongodb_logrotate_options`:** the run succeeds.
+9. **Empty `mongodb_admin_user`, as `{}` and without a value, and empty
+   `mongodb_logrotate_options`:** the run succeeds.
 10. **`state: absent`:** with a wrong password the run fails and the user still works, also when
     `~/.mongodb.cnf` holds a working login; with the right one a dry run (`check_mode: true` on the
     role) keeps the user, and a real run removes it; a repeat stops instead of reporting success.

@@ -1,4 +1,9 @@
 ---
+- name: Check that the role only installs or upgrades packages
+  ansible.builtin.assert:
+    that: mongodb_pkg_state in ['present', 'latest']
+    fail_msg: Set mongodb_pkg_state to present or latest. The role does not remove MongoDB.
+
 - name: Look up the installed MongoDB version
   ansible.builtin.command:
     argv:
@@ -8,13 +13,13 @@
       - mongodb-org-server
   register: __mongodb_server
   changed_when: false
-  failed_when: false
+  failed_when: __mongodb_server.rc not in [0, 1]
   check_mode: false
 
 - name: Check that the installed MongoDB belongs to mongodb_series
   ansible.builtin.assert:
     that: >-
-      __mongodb_server.stdout is match('((not-installed|config-files) |$)')
+      __mongodb_server.stdout is match('(not-installed |$)')
       or __mongodb_server.stdout is match('[a-z-]+ ' ~ (mongodb_series | string | regex_escape) ~ '\.')
     fail_msg: >-
       MongoDB is {{ __mongodb_server.stdout }}, but mongodb_series is {{ mongodb_series }}. Upgrade

@@ -124,6 +124,8 @@ done 3<<'VALUES'
 [{"clientSource": ["::1", "10.0.0.5"]}]|127.0.0.1
 [{"clientSource": ["127.0.0.1"], "serverAddress": ["::1"]}]|127.0.0.1
 VALUES
+refuse -e "$(admin '"first"')" -e mongodb_pkg_state=absent
+grep -qF 'mongodb_pkg_state' "$output" || fail 'the message does not name mongodb_pkg_state'
 if dpkg-query -W mongodb-org-server 2>/dev/null; then fail 'MongoDB is installed'; fi
 [[ ! -e $source_file ]] || fail 'the package source exists'
 
@@ -173,7 +175,7 @@ works first 27017
 expect 'the running version' \
   "$(mongosh --quiet --username root --password first --eval 'db.version()')" "$latest"
 checksum=$(sha256sum "$source_file")
-for status in half-configured installed; do
+for status in config-files half-configured installed; do
   sed -i "/^Package: mongodb-org-server$/,/^$/s/^Status: .*/Status: install ok $status/" \
     /var/lib/dpkg/status
   refuse -e "$(admin '"first"')" -e '{"mongodb_series": "8.0"}'
@@ -203,7 +205,7 @@ apply --tags configuration -e "$(admin '"first"' "$roles" '' "$wider")"
 expect 'the restrictions' "$(restrictions first)" "$wider"
 apply --tags configuration -e "$(admin '"first"' "$roles" '' "$wider")"
 changed 0
-refuse --tags configuration -e "$(admin '"first"')"
+refuse --tags configuration -e "$(admin '"first"' "$roles")"
 expect 'the restrictions' "$(restrictions first)" "$wider"
 
 begin '7: another password'
@@ -213,6 +215,7 @@ rm /root/.mongodb.cnf
 works first 27017
 refused 12345 27017
 apply -e "$(admin 12345 '' '' "$wider")" -e "$(conf "logpath=$log" 'port = 27017')"
+changed 3
 expect 'the restrictions' "$(restrictions 12345)" "$wider"
 apply -e "$(admin 12345 '' '' "$wider")"
 works 12345 27017
@@ -234,7 +237,9 @@ done
 
 begin '9: empty settings'
 rm "$logrotate_file"
-apply -e '{"mongodb_admin_user": null, "mongodb_logrotate_options": []}'
+for nobody in null '{}'; do
+  apply -e "{\"mongodb_admin_user\": $nobody, \"mongodb_logrotate_options\": []}"
+done
 [[ ! -e $logrotate_file ]] || fail 'the logrotate file is back'
 works 12345 27017
 

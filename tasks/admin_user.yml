@@ -36,18 +36,33 @@
     name: '{{ mongodb_admin_user.username }}'
     password: '{{ mongodb_admin_user.password }}'
     roles: '{{ __mongodb_admin_roles }}'
+    authentication_restrictions: '{{ mongodb_admin_user.authentication_restrictions | default(omit) }}'
     state: '{{ mongodb_admin_user.state }}'
     update_password: always
   environment:
     HOME: /nonexistent
   register: __mongodb_without_login
+  failed_when:
+    - __mongodb_without_login is failed
+    - >-
+      'not authorized' not in __mongodb_without_login.msg
+      or mongodb_admin_user.authentication_restrictions | default([]) | length == 0
   when: "'Authentication failed' in __mongodb_compared.msg | default('')"
+
+- name: Create the first user before its authentication restrictions
+  community.mongodb.mongodb_user:
+    login_port: '{{ __mongodb_port }}'
+    database: '{{ mongodb_admin_user.database }}'
+    name: '{{ mongodb_admin_user.username }}'
+    password: '{{ mongodb_admin_user.password }}'
+    roles: '{{ __mongodb_admin_roles }}'
+    state: '{{ mongodb_admin_user.state }}'
+    update_password: always
+  environment:
+    HOME: /nonexistent
+  register: __mongodb_first_user
+  when: "'not authorized' in __mongodb_without_login.msg | default('')"
 
 - name: Apply the admin user's settings with its login
   community.mongodb.mongodb_user: *mongodb_admin_user
-  when: >-
-    __mongodb_compared is changed
-    or (__mongodb_without_login is changed
-    and mongodb_admin_user.state == 'present'
-    and mongodb_admin_user.authentication_restrictions | default([]) | length > 0
-    and not ansible_check_mode)
+  when: __mongodb_compared is changed or __mongodb_first_user is changed

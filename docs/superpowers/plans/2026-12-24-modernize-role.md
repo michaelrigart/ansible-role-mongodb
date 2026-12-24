@@ -112,7 +112,7 @@ Deleted: `handlers/handlers.yml`, `templates/mongod.j2`.
   | 6 changed roles | `--tags configuration`, default configuration, `admin first` with `roles: [root, clusterAdmin]` | `login first 27017` gives `clusterAdmin,root` |
   | 7 another password | password `12345` as a number, with `auth = true` and a `/root/.mongodb.cnf` with the login `root` and `first`, removed after the run | `refuse`; `login first 27017` works and `login 12345 27017` fails. Then without the `auth` line the run succeeds; with it back, `login 12345 27017` works and `login first 27017` fails |
   | 8 log rotation | none | `logrotate -f /etc/logrotate.d/mongodb` leaves a `mongod.log-*.gz`; the log's size right after it grows within 10 seconds of another login |
-  | 9 empty settings | `/etc/logrotate.d/mongodb` removed first; `mongodb_admin_user: null`, `mongodb_logrotate_options: []` | the run succeeds, the file is still absent, and `login 12345 27017` works |
+  | 9 empty settings | `/etc/logrotate.d/mongodb` removed first; `mongodb_admin_user: null`, then `{}`, both with `mongodb_logrotate_options: []` | the run succeeds, the file is still absent, and `login 12345 27017` works |
   | 10 removal | `state: absent`: password `wrong`, with a `/root/.mongodb.cnf` with the login `root` and `12345`, removed after the run; then `12345`; then `12345` again | `refuse` and `login 12345 27017` works; succeeds and the login fails; `refuse` |
   | 11 stopped | `mongodb_service_state: stopped`, admin user set; then also port 27018 | after the first run `mongod` is inactive; after the second it still is, and `ExecMainStartTimestampMonotonic` has not changed |
 
@@ -230,8 +230,9 @@ __mongodb_port: >-
 
 **Depends on:** Task 1, Task 2, Task 3
 
-**Files:** `tasks/package.yml`, `tasks/main.yml`, `tasks/admin_user.yml`, `vars/main.yml`,
-`tests/cases.sh`, `tests/test.yml`, `tests/run.sh`, `.github/workflows/ci.yml`, `README.md`.
+**Files:** `files/check_restrictions.py`, `tasks/package.yml`, `tasks/main.yml`,
+`tasks/admin_user.yml`, `vars/main.yml`, `tests/cases.sh`, `tests/test.yml`, `tests/run.sh`,
+`.github/workflows/ci.yml`, `README.md`.
 
 - [x] **Step 1: Tests first.** In `tests/cases.sh`, count the cases for the last line, and:
   - case 3: after the run on port 27018, keep a copy of `/etc/mongod.conf`; back on 27017, put the
@@ -244,10 +245,11 @@ __mongodb_port: >-
     `refuse`: the output names the key and the roles are the old ones. With `[{clientSource:
     [127.0.0.1]}]`, `apply`: `mongosh` shows the new roles and that restriction. With
     `[{clientSource: [127.0.0.1, 10.0.0.0/8]}]` and nothing else changed, `apply`: it shows the new
-    restriction; again: `changed=0`. Without the key and with the first roles, `refuse`, and the
+    restriction; again: `changed=0`. Without the key and with the same roles, `refuse`, and the
     restriction is still there;
   - case 7: the run without `auth = true` and the one after it pass the last restrictions, and
-    `mongosh` shows them after each of the two; a last run with `[]` clears them;
+    `mongosh` shows them after each of the two; the first gives `changed=3`, so the user changed in
+    one step; a last run with `[]` clears them;
   - case 10: with the right password first a run with `check_mode: true` on the role, after which
     the login still works;
   - case 12, another source: without the role's own source file, and with a link
@@ -262,17 +264,18 @@ __mongodb_port: >-
   - case 1, before anything is installed: `refuse` for `{}`, for `[{clientSource: 127.0.0.1}]`, for
     a name, for a second restriction with `10.0.0.0/33`, for `[{clientSource: ['::1', 10.0.0.5]}]`
     and for `127.0.0.1` with `serverAddress: ['::1']`; each time the output names the key or the
-    address;
-  - case 4: the run with `mongodb_series: '8.0'` comes twice, first with the server's status in
-    `/var/lib/dpkg/status` set to `half-configured`;
+    address. Then `refuse` for `mongodb_pkg_state: absent`, and the output names that variable;
+  - case 4: the run with `mongodb_series: '8.0'` comes three times, first with the server's status
+    in `/var/lib/dpkg/status` set to `config-files`, then to `half-configured`;
   - `versions` prints the status of a package that is not `installed`, and dpkg's error for a
     missing one.
 - [x] **Step 2: See case 5 fail** on the present role; the reverts in step 8 show it for the others.
-- [x] **Step 3: `tasks/package.yml`:** no service facts and no `__mongodb_was_running`. The series
-  check passes only without a server (`not-installed`, `config-files` or no output) or with one of
-  the series, whatever its status. After the series check, one command prints the files that name
-  the repository: `find -L /etc/apt -maxdepth 2`, only `/etc/apt/sources.list` and `*.list` and
-  `*.sources` directly in `/etc/apt/sources.list.d`, without the role's own file, with `-exec sed -n
+- [x] **Step 3: `tasks/package.yml`:** no service facts and no `__mongodb_was_running`. First an
+  `assert` that `mongodb_pkg_state` is `present` or `latest`. The series check passes only without a
+  server (`not-installed` or no output) or with one of the series, whatever its status; `dpkg-query`
+  may exit 0 or 1. After the series check, one command prints the files that name the repository:
+  `find -L /etc/apt -maxdepth 2`, only `/etc/apt/sources.list` and `*.list` and `*.sources` directly
+  in `/etc/apt/sources.list.d`, without the role's own file, with `-exec sed -n
   '/^[^#]*repo\.mongodb\.org/F' {} +`. It succeeds without a match and fails when a file cannot be
   read. Then an `assert` that it printed nothing, whose message names the files. The source is
   `ansible-role-mongodb`. After it one task refreshes the package lists, never changed; then
@@ -289,11 +292,12 @@ __mongodb_port: >-
 - [x] **Step 5: `vars/main.yml`:** `__mongodb_port` and `__mongodb_log_path` drop a comment behind
   the value; `__mongodb_manage_admin_user` holds "there is an admin user" and
   `__mongodb_admin_roles` the roles with their fallback, each used wherever the rule was repeated.
-  `tasks/admin_user.yml` has four tasks: compare with the login and `check_mode: true`, passing
+  `tasks/admin_user.yml` has five tasks: compare with the login and `check_mode: true`, passing
   `authentication_restrictions`, omitted when the key is missing; an `assert` that stops when a
   present user would change and the key is missing, whose message names the key and `[]`; the task
-  without a login, only after a refused one, without restrictions; and the arguments of the first
-  task for real, when it found a change, or after the third when there are restrictions.
+  without a login, only after a refused one, which does not fail on "not authorized" when there are
+  restrictions; after that answer the same task without them; and the arguments of the first task
+  for real, when it found a change or after the fourth.
 - [x] **Step 6: `tests/run.sh`** gives systemd 60 seconds in all to start and finish booting, then
   prints the container's log and fails; both CI jobs get `timeout-minutes: 30`.
 - [x] **Step 7: `README.md`:** the new rows of the spec's Changes for users; `mongodb_conf` takes
@@ -302,10 +306,11 @@ __mongodb_port: >-
 - [x] **Step 8: See it pass** on both systems. Then revert each of these alone, and the ones of Task
   2 that changed: `/etc/mongod.conf` in the comparison (3), `/usr/bin/mongod` in it (4), the check
   that MongoDB is active (4), the comment behind the port and behind the log path (5), `listen` on
-  the handler (5), the restrictions in the first user task (6), the last task after the one without
-  a login (7, 12), check mode in the first (6), a caller's dry run ignored in the last (10), the
-  assert on the missing key (6), the check on the restrictions (1), any status but `installed` in
-  the series check (4), the source check (12), its `[^#]*` (12), its `-L` (12), its depth limit
+  the handler (5), the restrictions in the first user task (6), the task for the first user (12),
+  the last task after it (12), the restrictions in the task without a login (7), check mode in the
+  first (6), a caller's dry run ignored in the last (10), the assert on the missing key (6), the
+  check on the restrictions (1), any status but `installed` in the series check (4), the check on
+  `mongodb_pkg_state` (1), the source check (12), its `[^#]*` (12), its `-L` (12), its depth limit
   (12), the series in the suite (13), the key variable (13), the refresh before the source (13).
 - [x] **Step 9: Commit:** `Stop on another MongoDB source and restart by comparing times`.
 
@@ -313,5 +318,5 @@ __mongodb_port: >-
 
 1. `tests/lint.sh` and both `tests/run.sh` runs on the final commit; totals go in the report.
 2. `change-facts origin/master...feat/modernize`, against the spec's estimate of 300 lines.
-3. Whole-branch review, Codex's pre-merge review, then the spec's status to `Implemented`, the PR
+3. Whole-branch review, a second pre-merge review, then the spec's status to `Implemented`, the PR
    and its CI.

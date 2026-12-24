@@ -11,6 +11,8 @@ Requirements
 - ansible-core 2.21 or later.
 - The `community.mongodb` collection, 1.8.1 or later for a run without deprecation warnings.
   Version 14.7.0 of the `ansible` package includes it.
+- The packages `ca-certificates`, and `logrotate` for log rotation. A normal installation of both
+  systems has them.
 - Gathered facts.
 
 Role Variables
@@ -80,10 +82,11 @@ Packages:
   `mongodb_apt_key_url` select another series.
 - The role stops on a server whose installed series is not `mongodb_series`, because MongoDB
   upgrades one major version at a time and the role does not do that. Set both variables to the
-  installed series, or upgrade by hand first.
+  installed series, or upgrade by hand first. A server that was removed but not purged counts too.
 - `mongodb_pkg_version` and `mongodb_pkg_state` now cover all server packages. Before, they had no
   effect on the server itself.
-- `mongodb_pkg_state` defaults to `present`. Ansible no longer accepts `installed`.
+- `mongodb_pkg_state` defaults to `present`, and only that and `latest` are allowed. The role does
+  not remove MongoDB.
 - `mongodb_pymongo_ppa_repo` is gone. The role installs the system's own `python3-pymongo`.
 - The role stops when another file that `apt` reads names `repo.mongodb.org`, such as the one from
   MongoDB's own instructions, because `apt` stops working when two files name it. Remove that file;
