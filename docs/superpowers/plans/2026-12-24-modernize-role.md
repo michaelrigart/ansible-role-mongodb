@@ -235,32 +235,48 @@ __mongodb_port: >-
 `tests/cases.sh`, `tests/test.yml`, `tests/run.sh`, `.github/workflows/ci.yml`, `README.md`.
 
 - [ ] **Step 1: Tests first.** In `tests/cases.sh`, count the cases for the last line, and:
-  - case 5: `port=27018 # moved`, and in `tests/test.yml` the caller also notifies
+  - case 3: after the run on port 27018, keep a copy of `/etc/mongod.conf`; back on 27017, put the
+    copy in place without a restart and run for 27018 again: `login first 27018` works;
+  - case 5: `port=27018 # moved` and `logpath=/var/log/mongodb/other.log # moved`; the logrotate file
+    has the exact line `/var/log/mongodb/other.log {`; in `tests/test.yml` the caller also notifies
     `mongodb_restart`;
-  - case 12, another source: without the role's own `.sources` file and with
-    `mongodb-org-9.0.list`, whose line names `repo.mongodb.org`, `refuse`; the output names the file
-    and the role's file is still absent. With `# ` in front of that line, `apply`;
-  - case 13, only when `/etc/os-release` says `ubuntu`: purge the MongoDB packages, remove
-    `/var/lib/mongodb` and the `.sources` file, then `apply` with `mongodb_series: '8.0'` and
-    `mongodb_apt_key_url: https://pgp.mongodb.com/server-8.0.asc`; `versions` starts with `8.0.` and
-    the login works.
-- [ ] **Step 2: See cases 5 and 12 fail** on the present role.
-- [ ] **Step 3: `tasks/package.yml`:** after the series check, `find` under `/etc/apt`, recursive,
-  `*.list` and `*.sources` except `mongodb-org.sources`, with a line matching
-  `[^#]*repo\.mongodb\.org`; then an `assert` that nothing matched, whose message names the files.
-  `python3-pymongo` moves before the package source, with `update_cache: true`.
-- [ ] **Step 4: `vars/main.yml`:** `__mongodb_port` and `__mongodb_log_path` drop a comment behind the
+  - case 6: `authentication_restrictions: [{clientSource: [127.0.0.1]}]`, which `mongosh` then
+    shows on the user;
+  - case 12, another source: without the role's own source file, and with a link
+    `mongodb-org-9.0.list` to a file elsewhere that names `repo.mongodb.org`, `refuse`; the output
+    names the link and the role's file is still absent. With `# ` in front of that line, `apply`;
+  - case 13, only when `/etc/os-release` says `ubuntu`: purge the MongoDB packages and remove
+    `/var/lib/mongodb` and the source file. `refuse` with `mongodb_series: '8.0'` alone; `apply` with
+    also `mongodb_apt_key_url: https://pgp.mongodb.com/server-8.0.asc`; `versions` starts with `8.0.`
+    and the login works.
+- [ ] **Step 2: See cases 3, 5, 6 and 12 fail** on the present role, each on its own.
+- [ ] **Step 3: `tasks/package.yml`:** no service facts and no `__mongodb_was_running`. After the
+  series check, `grep -RlsE '^[^#]*repo\.mongodb\.org'` over `/etc/apt/sources.list` and
+  `/etc/apt/sources.list.d`, only `*.list` and `*.sources`, without the role's own file; then an
+  `assert` that it printed nothing, whose message names the files. The source is
+  `ansible-role-mongodb`. After it one task refreshes the package lists, never changed; then
+  `python3-pymongo`; then the MongoDB packages. Neither refreshes again.
+- [ ] **Step 4: `tasks/main.yml`:** before the restart, with its tags, a task that prints the files of
+  `/etc/mongod.conf` and `/usr/bin/mongod` with `find -newerct <start>`, where the start is
+  `systemctl show mongod --property=ActiveEnterTimestamp --value --timestamp=us+utc`, and nothing
+  when `mongod` is not active. The restart runs when `mongod.conf` was written or that task printed
+  a file.
+- [ ] **Step 5: `vars/main.yml`:** `__mongodb_port` and `__mongodb_log_path` drop a comment behind the
   value; `__mongodb_manage_admin_user` holds "there is an admin user" and `__mongodb_admin_roles` the
-  roles with their fallback, each used wherever the rule was repeated.
-- [ ] **Step 5: `tests/run.sh`** gives systemd 60 seconds to start, then prints the container's log
+  roles with their fallback, each used wherever the rule was repeated. `tasks/admin_user.yml` passes
+  `authentication_restrictions`, omitted when the key is missing.
+- [ ] **Step 6: `tests/run.sh`** gives systemd 60 seconds to start, then prints the container's log
   and fails; both CI jobs get `timeout-minutes: 30`.
-- [ ] **Step 6: `README.md`:** the new rows of the spec's Changes for users; `mongodb_conf` takes
+- [ ] **Step 7: `README.md`:** the new rows of the spec's Changes for users; `mongodb_conf` takes
   `key = value` lines, from which the role reads `port` and `logpath`; the warning about pymongo on
   Ubuntu is harmless; the first `ansible` version with the collection is not named.
-- [ ] **Step 7: See it pass** on both systems, and revert each of these alone: the source check
-  (12), its `[^#]*` (12), `mongodb_series` in the suite (13), the key variable (13), the comment in
-  the port (5), `listen` on the handler (5).
-- [ ] **Step 8: Commit:** `Stop on another MongoDB source and state the role's limits`.
+- [ ] **Step 8: See it pass** on both systems. Then revert each of these alone, and the ones of
+  Task 2 that changed: `/etc/mongod.conf` in the comparison (3), `/usr/bin/mongod` in it (4), the
+  check that MongoDB is active (4), the comment behind the port and behind the log path (5),
+  `listen` on the handler (5), the restrictions (6), the source check (12), its `[^#]*` (12), `-R`
+  as `-r` (12), the series in the suite (13), the key variable (13), the refresh before the source
+  (13).
+- [ ] **Step 9: Commit:** `Stop on another MongoDB source and restart by comparing times`.
 
 ## Finish
 
