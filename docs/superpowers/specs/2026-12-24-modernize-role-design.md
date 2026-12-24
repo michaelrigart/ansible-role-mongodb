@@ -2,17 +2,18 @@
 
 **Status:** In progress
 **Sign-off:** pending
-**Size:** about 280 lines of non-test code, added plus deleted: `tasks/`, `defaults/`, `vars/`,
+**Size:** about 300 lines of non-test code, added plus deleted: `tasks/`, `defaults/`, `vars/`,
 `handlers/`, `meta/`, `templates/` and one workflow, all small files that are mostly rewritten.
-Tests add about 170 lines.
+Tests add about 190 lines.
 
 ## Summary
 
 The role does not load on ansible-core 2.21, and even when it loads, a new server gets no admin user
 and the error is ignored. This change fixes both for Ubuntu 24.04 and Debian 13. Michael signs:
-- MongoDB 9.0 by default on both systems, with a variable to choose another series;
-- the `key = value` format of `mongodb_conf` stays;
-- no default admin password: the role stops with a message until one is set;
+- MongoDB 9.0 by default on both systems, with a variable to choose another series; the role refuses
+  to move an existing server to a different one;
+- the `key = value` format of `mongodb_conf` stays, and the default admin password goes: the role
+  stops with a message until one is set;
 - errors while creating the admin user stop the run, and a version pin pins the server too;
 - `mongodb_pymongo_ppa_repo` and the `mongodb_reload` handler go;
 - CI that lints, checks syntax and runs the role on both systems, with the dependencies below;
@@ -92,8 +93,12 @@ keeps the tag `configuration`, and the input check always runs.
 
 - **Input check.** When `mongodb_admin_user` is not empty, its `password` must not be empty. This
   fails before anything is installed. `mongodb_admin_user: {}` still means "no admin user".
+- **Series check.** When `mongodb-org-server` is installed and its series is not `mongodb_series`,
+  the role stops before it changes the package source, and says to upgrade by hand or set the
+  variable.
 - **Packages.** `deb822_repository` writes `mongodb-org.sources` with its own signing key, for the
-  host's distribution and release. Two new variables: `mongodb_series` (`'9.0'`) and
+  host's distribution and release. `install_python_debian: true` lets it fetch the library it needs,
+  which a minimal host lacks. Two new variables: `mongodb_series` (`'9.0'`) and
   `mongodb_apt_key_url` (`https://pgp.mongodb.com/server-9.asc`). `mongodb_pkg_version` and
   `mongodb_pkg_state` apply to every server package: `mongodb-org` and its `-database`, `-server`,
   `-mongos`, `-shell`, `-tools` and `-database-tools-extra` parts. The package lists are refreshed
@@ -101,19 +106,21 @@ keeps the tag `configuration`, and the input check always runs.
   installed only when there is an admin user.
 - **Configuration.** `mongod.conf` and the logrotate file are written as before. The log path comes
   from the `logpath` line in `mongodb_conf`, and otherwise is the package's
-  `/var/log/mongodb/mongod.log`. A pending restart then happens at once, so the next steps talk to
-  the new configuration.
+  `/var/log/mongodb/mongod.log`. When `mongod.conf` changed and the service state is not `stopped`,
+  the role restarts MongoDB at once with a task of its own, so the next steps talk to the new
+  configuration. It does not flush handlers, which would also run those other roles have waiting.
 - **Service.** Unchanged, but now before the admin user.
 - **Admin user.** Skipped when `mongodb_service_state` is `stopped`. The port comes from the `port`
   line in `mongodb_conf`, otherwise 27017. The module waits up to 30 seconds for MongoDB to answer.
-  1. Log in as the admin user, in its own `database`, and bring its roles in line, or remove it for
-     `state: absent`. A refused login is not yet an error; anything else is.
-  2. Only after a refused login, and not for `state: absent`: create the user without a login.
-     MongoDB allows that on a server without users. On any other server it refuses, and the run
-     stops there. Without `auth = true` this step also updates an existing user's password, as today.
-  For `state: absent` a refused login counts as already removed.
-- **Handlers.** One, `Restart mongod`, that listens to `mongodb_restart`, so that name keeps
-  working. It does nothing when `mongodb_service_state` is `stopped`.
+  1. Log in as the admin user, in its own `database`, and apply its roles or its `state: absent`.
+     This uses `update_password: on_create`, so an unchanged user is not rewritten. A refused login
+     is not yet an error; anything else is.
+  2. Only after a refused login: do the same without a login, with the password. MongoDB lets that
+     create the first user on a server without users. On any other server with `auth = true` it
+     refuses, and the run stops there, also for `state: absent`: a refused login does not prove that
+     the user is gone. Without `auth = true` it works and sets the password, as today.
+- **Handlers.** One, `Restart mongod`, that listens to `mongodb_restart`, for playbooks that notify
+  it. The role itself no longer does.
 - **Metadata.** Ubuntu `noble`, Debian `trixie`, `min_ansible_version: '2.21'`, `galaxy_tags`.
 
 ## Changes for users
@@ -123,11 +130,13 @@ Each goes in the README.
 | Change | Why |
 |---|---|
 | MongoDB 9.0 from MongoDB's current repository; `mongodb_series` and `mongodb_apt_key_url` | the old source serves nothing for these systems |
-| A server on an older series must set both before its next run | MongoDB upgrades one major version at a time; the role never does that |
+| The role stops on a server whose installed series is not `mongodb_series`; an older server sets both variables | MongoDB upgrades one major version at a time, which the role does not do |
 | Debian 13 needs amd64 | MongoDB publishes no arm64 packages for it |
 | No default admin password | the role now does create that user, and `1234` is public |
 | A failure to create or log in as the admin user stops the run | it was hidden |
 | A new admin password is set in MongoDB first, then in the variable | the role logs in with it |
+| After `state: absent` has worked, set `mongodb_admin_user: {}`; a second run with it stops | the role cannot log in to confirm that the user is gone |
+| With `mongodb_service_state: stopped` the admin user is not created, changed or removed until a run with `started` | the service now comes before the user |
 | `mongodb_service_state: stopped` keeps MongoDB stopped after a configuration change | the restart at the end of the play started it again |
 | `mongodb_pkg_version` and `mongodb_pkg_state` cover all server packages | they had no effect on the server |
 | `mongodb_pkg_state` defaults to `present`; `installed` is an error | Ansible removed it |
@@ -138,24 +147,29 @@ Each goes in the README.
 ## Tests
 
 `tests/run.sh <image>` builds a small systemd image from `tests/Dockerfile` with the pinned Ansible,
-starts it, runs the cases inside it and removes the container. CI and a local run use the same
-script. Any case that prints `[DEPRECATION WARNING]` fails.
+starts it, runs the cases inside it and removes the container. The image has no package lists and no
+`python3-debian`, like a minimal host. CI and a local run use the same script. Any case that prints
+`[DEPRECATION WARNING]` fails.
 
 1. **No password:** the role stops with its message, and no MongoDB package is installed.
 2. **New server, pinned to 9.0.8:** one run gives all server packages at 9.0.8, a service that is
    running and enabled, a port open on 127.0.0.1 only, a refused command without a login, and an
    admin login with exactly the configured roles.
 3. **Same run again:** `changed=0`.
-4. **`mongodb_pkg_state: latest`, no pin:** the server is newer than 9.0.8.
+4. **`mongodb_pkg_state: latest`, no pin:** the server is newer than 9.0.8. With `mongodb_series:
+   '8.0'` the role stops, and the server and its package source are unchanged.
 5. **Another port:** MongoDB restarts on it and the same admin login works there.
 6. **Changed roles:** the admin user has exactly the new roles.
 7. **Wrong password:** the run fails, and the old password still works.
 8. **Log rotation:** a forced rotation leaves a compressed copy, and MongoDB keeps writing to its
    log.
 9. **Empty `mongodb_admin_user` and `mongodb_logrotate_options`:** the run succeeds.
-10. **`state: absent`, twice:** the user is gone after the first run, and the second succeeds too.
-11. **`mongodb_service_state: stopped` with a changed configuration:** the run succeeds and
-    MongoDB is stopped.
+10. **`state: absent`:** with a wrong password the run fails and the user still works; with the
+    right one the user is gone; a repeat stops instead of reporting success.
+11. **`mongodb_service_state: stopped`:** the first run stops MongoDB. A second one with a changed
+    configuration succeeds, and systemd's start time of the service shows it was never started. An
+    attempt to reach the admin user would fail this case, because nothing listens.
+12. **A caller's own handler,** notified before the role, has not run when the role ends.
 
 `.github/workflows/ci.yml` runs on every pull request and on pushes to `master`, with read-only
 permissions: one job for the syntax check and `ansible-lint`, and one that runs the script per
@@ -173,6 +187,10 @@ system. `tests/test.yml` applies the checkout it sits in, whatever that folder i
   stops the run.
 - **Removing the old 10gen source from servers upgraded in place:** no such server is known; the
   README says to remove it by hand.
+- **Calling a user removed after a refused login:** a wrong password would then report success while
+  the account still exists.
+- **Moving a server to another series from the role:** it needs a check and a setting per step
+  inside MongoDB, which is a feature of its own.
 
 ## Risks
 
