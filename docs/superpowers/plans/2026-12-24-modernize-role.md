@@ -266,9 +266,11 @@ __mongodb_port: >-
     and for `127.0.0.1` with `serverAddress: ['::1']`; each time the output names the key or the
     address. Then `refuse` for `mongodb_pkg_state: absent` and for `mongodb_pkg_version: 8.0.16`,
     and the output names that variable;
-  - case 4: during the run with `latest`, a repository in `/srv/other` offers all packages as
-    99.0.0; the run with `mongodb_series: '8.0'` comes three times, first with the server's status
-    in `/var/lib/dpkg/status` set to `config-files`, then to `half-configured`;
+  - case 4: before the run with `latest`, a run without a version gives `changed=0` and keeps 9.0.8;
+    during both, a repository in `/srv/other` offers all packages as 99.0.0, with priority 1000 in
+    `/etc/apt/preferences.d/other`, and stays; the run with `mongodb_series: '8.0'` comes three
+    times, first with the server's status in `/var/lib/dpkg/status` set to `config-files`, then to
+    `half-configured`;
   - `versions` prints the status of a package that is not `installed`, and dpkg's error for a
     missing one.
 - [x] **Step 2: See case 5 fail** on the present role; the reverts in step 8 show it for the others.
@@ -282,8 +284,10 @@ __mongodb_port: >-
   '/^[^#]*repo\.mongodb\.org/F' {} +`. It succeeds without a match and fails when a file cannot be
   read. Then an `assert` that it printed nothing, whose message names the files. The source is
   `ansible-role-mongodb`. After it one task refreshes the package lists, never changed; then
-  `python3-pymongo`; then the MongoDB packages. Neither refreshes again. The last one gets the suite
-  of the source as `default_release` when no version is pinned; the module cannot combine the two.
+  `python3-pymongo`; then the MongoDB packages. Neither refreshes again. The last one asks for
+  `=<mongodb_pkg_version>` or else `=<series>.*` of each package, and with `present` and no version
+  only of those that `dpkg-query` does not show as `installed`: with a pattern, the module would
+  upgrade the others.
 - [x] **Step 4: `tasks/main.yml`:** before the restart, with its tags, a task that prints the files
   of `/etc/mongod.conf` and `/usr/bin/mongod` with `find -newerct <start>`, where the start is
   `systemctl show mongod --property=ActiveEnterTimestamp --value --timestamp=us+utc`, and nothing
@@ -314,10 +318,10 @@ __mongodb_port: >-
   the last task after it (12), the restrictions in the task without a login (7), check mode in the
   first (6), a caller's dry run ignored in the last (10), the assert on the missing key (6), the
   check on the restrictions (1), any status but `installed` in the series check (4), the checks on
-  `mongodb_pkg_state` and `mongodb_pkg_version` (1), `default_release` (4), the other home directory
-  in both tasks without a login (12, on Debian), the source check (12), its `[^#]*` (12), its `-L`
-  (12), its depth limit (12), the series in the suite (13), the key variable (13), the refresh
-  before the source (13).
+  `mongodb_pkg_state` and `mongodb_pkg_version` (1), the pattern for `latest` (4) and for a new
+  server (13), the installed packages left out (4), the other home directory in both tasks without a
+  login (12, on Debian), the source check (12), its `[^#]*` (12), its `-L` (12), its depth limit
+  (12), the series in the suite (13), the key variable (13), the refresh before the source (13).
 - [x] **Step 9: Commit:** `Stop on another MongoDB source and restart by comparing times`.
 
 ## Finish

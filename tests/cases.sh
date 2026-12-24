@@ -176,8 +176,12 @@ for package in "${packages[@]}"; do
     'Size: 1' "SHA256: $(sha256sum </dev/null | cut -d' ' -f1)" ''
 done >/srv/other/Packages
 echo 'deb [trusted=yes] file:/srv/other ./' >/etc/apt/sources.list.d/other.list
+printf '%s\n' 'Package: mongodb-org*' 'Pin: version 99.*' 'Pin-Priority: 1000' \
+  >/etc/apt/preferences.d/other
+apply --tags package -e "$(admin '"first"')"
+changed 0
+expect 'the version' "$(versions)" 9.0.8
 apply --tags package -e "$(admin '"first"')" -e mongodb_pkg_state=latest
-rm /etc/apt/sources.list.d/other.list
 latest=$(versions)
 dpkg --compare-versions "$latest" gt 9.0.8 || fail "the version is $latest"
 works first 27017

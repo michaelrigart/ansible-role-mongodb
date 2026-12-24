@@ -10,25 +10,23 @@
       Set mongodb_pkg_state to present or latest, and mongodb_pkg_version to a version of
       mongodb_series or to nothing. The role does not remove MongoDB or move it to another series.
 
-- name: Look up the installed MongoDB version
+- name: Look up the MongoDB packages that dpkg knows
   ansible.builtin.command:
-    argv:
-      - dpkg-query
-      - --show
-      - --showformat=${db:Status-Status} ${Version}
-      - mongodb-org-server
-  register: __mongodb_server
+    argv: >-
+      {{ ['dpkg-query', '--show', '--showformat=${Package} ${db:Status-Status} ${Version}\n']
+      + __mongodb_packages }}
+  register: __mongodb_known
   changed_when: false
-  failed_when: __mongodb_server.rc not in [0, 1]
+  failed_when: __mongodb_known.rc not in [0, 1]
   check_mode: false
 
 - name: Check that the installed MongoDB belongs to mongodb_series
   ansible.builtin.assert:
     that: >-
-      __mongodb_server.stdout is match('(not-installed |$)')
-      or __mongodb_server.stdout is match('[a-z-]+ ' ~ (mongodb_series | string | regex_escape) ~ '\.')
+      __mongodb_server is match('(not-installed |$)')
+      or __mongodb_server is match('[a-z-]+ ' ~ (mongodb_series | string | regex_escape) ~ '\.')
     fail_msg: >-
-      MongoDB is {{ __mongodb_server.stdout }}, but mongodb_series is {{ mongodb_series }}. Upgrade
+      MongoDB is {{ __mongodb_server }}, but mongodb_series is {{ mongodb_series }}. Upgrade
       MongoDB by hand first, or set mongodb_series and mongodb_apt_key_url to the installed series.
       If MongoDB was removed and its data may go, purge mongodb-org-server.
 
@@ -55,7 +53,7 @@
     name: ansible-role-mongodb
     types: deb
     uris: "https://repo.mongodb.org/apt/{{ ansible_facts['distribution'] | lower }}"
-    suites: '{{ __mongodb_suite }}'
+    suites: "{{ ansible_facts['distribution_release'] }}/mongodb-org/{{ mongodb_series }}"
     components: "{{ 'multiverse' if ansible_facts['distribution'] == 'Ubuntu' else 'main' }}"
     signed_by: '{{ mongodb_apt_key_url }}'
     install_python_debian: true
@@ -74,7 +72,7 @@
 - name: Install the MongoDB packages
   ansible.builtin.apt:
     name: >-
-      {{ __mongodb_packages | map('regex_replace', '$', '=' ~ mongodb_pkg_version
-      if mongodb_pkg_version else '') | list }}
-    state: "{{ 'present' if mongodb_pkg_version else mongodb_pkg_state }}"
-    default_release: '{{ omit if mongodb_pkg_version else __mongodb_suite }}'
+      {{ __mongodb_packages
+      | difference([] if mongodb_pkg_version or mongodb_pkg_state == 'latest' else __mongodb_installed)
+      | map('regex_replace', '$', '=' ~ (mongodb_pkg_version or mongodb_series ~ '.*')) | list }}
+    state: '{{ mongodb_pkg_state }}'

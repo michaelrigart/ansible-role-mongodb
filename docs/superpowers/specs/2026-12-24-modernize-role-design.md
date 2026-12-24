@@ -112,10 +112,11 @@ admin user keeps the tag `configuration`, and the input check always runs.
   `mongodb_pkg_version` and `mongodb_pkg_state` apply to every server package: `mongodb-org` and its
   `-database`, `-server`, `-mongos`, `-shell`, `-tools` and `-database-tools-extra` parts. The
   package lists are refreshed on every run, after the source is written, because a cache from before
-  the new source would miss MongoDB, and a corrected key must reach the source first. Without a
-  pinned version, `apt` prefers the release of the role's own source (`default_release`), so that a
-  mirror or another repository with a newer MongoDB cannot move the server to another series.
-  `python3-pymongo` is installed only when there is an admin user.
+  the new source would miss MongoDB, and a corrected key must reach the source first. The role asks
+  `apt` for `mongodb_pkg_version`, or else for the pattern `<series>.*`, so that another repository
+  with a newer MongoDB cannot move the server to another series, whatever priority it has. With
+  `present` and no version, it asks only for packages that are not installed yet. `python3-pymongo`
+  is installed only when there is an admin user.
 - **Configuration.** `mongod.conf` and the logrotate file are written as before. The log path comes
   from the `logpath = …` line in `mongodb_conf`, without a comment behind it, and otherwise is the
   package's `/var/log/mongodb/mongod.log`. A list with YAML lines is not read; the README says so.
@@ -200,10 +201,11 @@ starts it, runs the cases inside it and removes the container. The image has no 
    succeeds. A configuration that was written without a restart, as after an interrupted run, is
    live after the next run.
 4. **Upgrades with only the tag `package`:** a stopped server goes to 9.0.8 and stays stopped. A
-   running one, with `mongodb_pkg_state: latest`, then runs a version newer than 9.0.8 from
-   MongoDB's repository, although another repository offers 99.0.0. With `mongodb_series: '8.0'` the
-   role stops, also when `dpkg` calls the server half-configured or removed but not purged, and the
-   server and its package source are unchanged.
+   running one stays at 9.0.8 without a version, and with `mongodb_pkg_state: latest` then runs a
+   version newer than 9.0.8 from MongoDB's repository, although another repository offers 99.0.0
+   with a higher priority. That repository stays for the cases after this one. With `mongodb_series:
+   '8.0'` the role stops, also when `dpkg` calls the server half-configured or removed but not
+   purged, and the server and its package source are unchanged.
 5. **Another port:** MongoDB restarts on it and the same admin login works there. The `port` and
    `logpath` lines end in a comment. In the same play, a handler of the caller that was notified
    before the role is still waiting when the role ends, and the caller can notify `mongodb_restart`.
