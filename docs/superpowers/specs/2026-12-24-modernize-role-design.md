@@ -159,6 +159,7 @@ Each goes in the README.
 | A failure to create or log in as the admin user stops the run | it was hidden |
 | The admin user is managed over `localhost` without TLS; a server that does not allow that, or a new replica set member, needs `mongodb_admin_user: {}` | the connection is as before, but its failure was hidden |
 | Changing an existing admin user needs the new key `authentication_restrictions` in `mongodb_admin_user`, `[]` for none; the user then has exactly the configured roles and restrictions | the role now does log in, and the module clears restrictions that it is not given |
+| On a server without `auth = true` the role does not ask for that key: a run without it clears the admin user's restrictions, and they are still gone when `auth = true` comes back | the role cannot tell there whether the user exists; it sets everything, as before |
 | A new admin password is set in MongoDB first, then in the variable | the role logs in with it |
 | After `state: absent` has worked, set `mongodb_admin_user: {}`; a second run with it stops | the role cannot log in to confirm that the user is gone |
 | With `mongodb_service_state: stopped` the admin user is not created, changed or removed until a run with `started` | the service now comes before the user |
@@ -197,8 +198,8 @@ starts it, runs the cases inside it and removes the container. The image has no 
    can change, the same run again gives `changed=0`, and a run without the key then stops and keeps
    them.
 7. **Another password:** with `auth = true` the run fails and the old password still works, also
-   when `~/.mongodb.cnf` holds a working login; without `auth = true` the run succeeds and only the
-   new password works once it is back.
+   when `~/.mongodb.cnf` holds a working login; without `auth = true` the run succeeds, and once it
+   is back only the new password works and the given authentication restrictions are still there.
 8. **Log rotation:** a forced rotation leaves a compressed copy, and MongoDB keeps writing to its
    log.
 9. **Empty `mongodb_admin_user` and `mongodb_logrotate_options`:** the run succeeds.

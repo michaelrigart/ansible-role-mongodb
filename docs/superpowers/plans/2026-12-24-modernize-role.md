@@ -247,6 +247,8 @@ __mongodb_port: >-
     `[{clientSource: [127.0.0.1, 10.0.0.0/8]}]` and nothing else changed, `apply`: it shows the new
     restriction; again: `changed=0`. Without the key and with the first roles, `refuse`, and the
     restriction is still there;
+  - case 7: the run without `auth = true` and the one after it pass the last restrictions, which
+    `mongosh` then shows; a last run with `[]` clears them;
   - case 12, another source: without the role's own source file, and with a link
     `mongodb-org-9.0.list` to a file elsewhere that names `repo.mongodb.org`, `refuse`; the output
     names the link and the role's file is still absent. With `# ` in front of that line, and the
@@ -284,9 +286,9 @@ __mongodb_port: >-
 - [ ] **Step 8: See it pass** on both systems. Then revert each of these alone, and the ones of Task
   2 that changed: `/etc/mongod.conf` in the comparison (3), `/usr/bin/mongod` in it (4), the check
   that MongoDB is active (4), the comment behind the port and behind the log path (5), `listen` on
-  the handler (5), the restrictions in the first user task (6), the assert on the missing key (6),
-  the source check (12), its `[^#]*` (12), its `-L` (12), its depth limit (12), the series in the
-  suite (13), the key variable (13), the refresh before the source (13).
+  the handler (5), the restrictions in the first user task (6) and in the second (7), the assert on
+  the missing key (6), the source check (12), its `[^#]*` (12), its `-L` (12), its depth limit (12),
+  the series in the suite (13), the key variable (13), the refresh before the source (13).
 - [ ] **Step 9: Commit:** `Stop on another MongoDB source and restart by comparing times`.
 
 ## Finish
