@@ -97,6 +97,10 @@ admin user keeps the tag `configuration`, and the input check always runs.
 - **Series check.** When `mongodb-org-server` is installed and its series is not `mongodb_series`,
   the role stops before it changes the package source, and says to upgrade by hand or set the
   variable.
+- **Source check.** When another file under `/etc/apt` names `repo.mongodb.org` outside a comment,
+  the role stops before it installs or writes anything, and names the file. MongoDB's own
+  instructions create such a file. Next to the role's source it stops every `apt` command on the
+  server, because the two name different keys, or it offers another series.
 - **Packages.** `deb822_repository` writes `mongodb-org.sources` with its own signing key, for the
   host's distribution and release. `install_python_debian: true` lets it fetch the library it needs,
   which a minimal host lacks. Two new variables: `mongodb_series` (`'9.0'`) and
@@ -104,10 +108,11 @@ admin user keeps the tag `configuration`, and the input check always runs.
   `mongodb_pkg_state` apply to every server package: `mongodb-org` and its `-database`, `-server`,
   `-mongos`, `-shell`, `-tools` and `-database-tools-extra` parts. The package lists are refreshed
   on every run, because a cache from before the new source would miss MongoDB. `python3-pymongo` is
-  installed only when there is an admin user.
+  installed only when there is an admin user, and before MongoDB, so that nothing can fail between
+  an upgrade and its restart when only the tag `package` runs.
 - **Configuration.** `mongod.conf` and the logrotate file are written as before. The log path comes
-  from the `logpath` line in `mongodb_conf`, and otherwise is the package's
-  `/var/log/mongodb/mongod.log`.
+  from the `logpath = …` line in `mongodb_conf`, without a comment behind it, and otherwise is the
+  package's `/var/log/mongodb/mongod.log`. A list with YAML lines is not read; the README says so.
 - **Restart.** When `mongod.conf` changed, or new packages replaced those of a running server, and
   the service state is not `stopped`, the role restarts MongoDB at once with a task of its own, so
   the next steps talk to the new server and configuration. The task has the tags `package` and
@@ -116,7 +121,9 @@ admin user keeps the tag `configuration`, and the input check always runs.
   not flush handlers, which would also run those other roles have waiting.
 - **Service.** Unchanged, but now before the admin user.
 - **Admin user.** Skipped when `mongodb_service_state` is `stopped`. The port comes from the `port`
-  line in `mongodb_conf`, otherwise 27017. The module waits up to 30 seconds for MongoDB to answer.
+  line in `mongodb_conf`, read the same way, otherwise 27017. The module waits up to 30 seconds for
+  MongoDB to answer. It connects to `localhost` without TLS, as today; a server that does not allow
+  that needs `mongodb_admin_user: {}`.
   1. Log in as the admin user, in its own `database`, and apply its roles or its `state: absent`.
      This uses `update_password: on_create`, so an unchanged user is not rewritten. A refused login
      is not yet an error; anything else is.
@@ -140,14 +147,19 @@ Each goes in the README.
 | MongoDB 9.0 from MongoDB's current repository; `mongodb_series` and `mongodb_apt_key_url` | the old source serves nothing for these systems |
 | The role stops on a server whose installed series is not `mongodb_series`; an older server sets both variables | MongoDB upgrades one major version at a time, which the role does not do |
 | Debian 13 needs amd64 | MongoDB publishes no arm64 packages for it |
+| The role stops when another file under `/etc/apt` names MongoDB's repository | two sources for one series stop every `apt` command on the server |
 | No default admin password | the role now does create that user, and `1234` is public |
 | A failure to create or log in as the admin user stops the run | it was hidden |
+| The admin user is managed over `localhost` without TLS; a server that does not allow that, or a new replica set member, needs `mongodb_admin_user: {}` | the connection is as before, but its failure was hidden |
+| The admin user gets exactly the configured roles and loses its authentication restrictions | the module sets both, and the role now does log in |
 | A new admin password is set in MongoDB first, then in the variable | the role logs in with it |
 | After `state: absent` has worked, set `mongodb_admin_user: {}`; a second run with it stops | the role cannot log in to confirm that the user is gone |
 | With `mongodb_service_state: stopped` the admin user is not created, changed or removed until a run with `started` | the service now comes before the user |
 | The role does not use a login from `~/.mongodb.cnf` | the login in `mongodb_admin_user` decides |
 | `mongodb_service_state: stopped` keeps MongoDB stopped after a configuration change | the restart at the end of the play started it again |
 | `mongodb_pkg_version` and `mongodb_pkg_state` cover all server packages, and an upgrade restarts MongoDB | they had no effect on the server |
+| A changed configuration restarts MongoDB inside the role, not at the end of the play | the admin user step needs the new configuration |
+| The play must gather facts | the package source depends on the system |
 | `mongodb_pkg_state` defaults to `present`; `installed` is an error | Ansible removed it |
 | `mongodb_pymongo_ppa_repo` is gone | the PPA has nothing for these systems |
 | `mongodb_reload` is gone | the service cannot reload |
@@ -169,8 +181,9 @@ starts it, runs the cases inside it and removes the container. The image has no 
 4. **Upgrades with only the tag `package`:** a stopped server goes to 9.0.8 and stays stopped. A
    running one, with `mongodb_pkg_state: latest`, then runs a version newer than 9.0.8. With
    `mongodb_series: '8.0'` the role stops, and the server and its package source are unchanged.
-5. **Another port:** MongoDB restarts on it and the same admin login works there. In the same play,
-   a handler of the caller that was notified before the role is still waiting when the role ends.
+5. **Another port:** MongoDB restarts on it and the same admin login works there. The `port` line
+   ends in a comment. In the same play, a handler of the caller that was notified before the role is
+   still waiting when the role ends, and the caller can notify `mongodb_restart`.
 6. **Changed roles:** the admin user has exactly the new roles.
 7. **Another password:** with `auth = true` the run fails and the old password still works, also
    when `~/.mongodb.cnf` holds a working login; without `auth = true` the run succeeds and only the
@@ -184,6 +197,10 @@ starts it, runs the cases inside it and removes the container. The image has no 
 11. **`mongodb_service_state: stopped`:** the first run stops MongoDB. A second one with a changed
     configuration succeeds, and systemd's start time of the service shows it was never started. An
     attempt to reach the admin user would fail this case, because nothing listens.
+12. **Another MongoDB source:** the role stops, names the file and does not write its own source.
+    With that line commented out, the run succeeds.
+13. **MongoDB 8.0, only on Ubuntu:** after MongoDB and its data are removed, a run with both series
+    variables gives a server of series 8.0 with a working admin login.
 
 `.github/workflows/ci.yml` runs on every pull request and on pushes to `master`, with read-only
 permissions: one job for the syntax check and `ansible-lint`, and one that runs the script per
@@ -213,7 +230,7 @@ system. `tests/test.yml` applies the checkout it sits in, whatever that folder i
 | MongoDB drops the `key = value` format in a later series | the default series is fixed; cases 2 and 5 when it changes |
 | The refused login is recognised by the text "Authentication failed" | case 2 fails if the text changes; the run then stops and hides nothing |
 | `python3-pymongo` 3.11 is older than MongoDB 9.0 supports officially | cases 2, 5 and 6 on Ubuntu |
-| A second MongoDB source, added by hand, offers a newer series than `mongodb_series` | not caught when `mongodb_pkg_state` is `latest`: the role manages only its own source, and the README says so |
+| A second MongoDB source, added by hand, stops `apt` or offers a newer series than `mongodb_series` | the source check, case 12 |
 | MongoDB's repository is down or changes | CI fails; the role's own code is not at fault, and a rerun shows it |
 | Setting only `mongodb_series` leaves the wrong key | apt refuses the source and the run stops |
 
@@ -232,3 +249,10 @@ system. `tests/test.yml` applies the checkout it sits in, whatever that folder i
    variables alone decide what the role may do, and a leftover file cannot stop a new server from
    getting its first user. To reverse: drop `environment` from the second task in
    `tasks/admin_user.yml`.
+
+3. **The role stops when another file names MongoDB's repository.** MongoDB's own instructions add
+   one. With the role's source beside it, `apt` refuses every command on the server, security
+   updates included (tested on Ubuntu 24.04). Options: only warn in the README, remove the other
+   file, or stop. Taken: stop before anything changes and name the file, because the damage reaches
+   beyond MongoDB, and deleting a file that somebody else wrote is not the role's call. To reverse:
+   drop the two tasks about other sources from `tasks/package.yml`.

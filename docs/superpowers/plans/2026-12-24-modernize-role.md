@@ -227,6 +227,41 @@ __mongodb_port: >-
 - [ ] **Step 3: Check.** `tests/lint.sh` exits 0, and each row of the spec's table is in the README.
 - [ ] **Step 4: Commit:** `Run the tests on every pull request and document the changes`.
 
+### Task 4: Findings of the whole-branch review
+
+**Depends on:** Task 1, Task 2, Task 3
+
+**Files:** `tasks/package.yml`, `tasks/main.yml`, `tasks/admin_user.yml`, `vars/main.yml`,
+`tests/cases.sh`, `tests/test.yml`, `tests/run.sh`, `.github/workflows/ci.yml`, `README.md`.
+
+- [ ] **Step 1: Tests first.** In `tests/cases.sh`, count the cases for the last line, and:
+  - case 5: `port=27018 # moved`, and in `tests/test.yml` the caller also notifies
+    `mongodb_restart`;
+  - case 12, another source: without the role's own `.sources` file and with
+    `mongodb-org-9.0.list`, whose line names `repo.mongodb.org`, `refuse`; the output names the file
+    and the role's file is still absent. With `# ` in front of that line, `apply`;
+  - case 13, only when `/etc/os-release` says `ubuntu`: purge the MongoDB packages, remove
+    `/var/lib/mongodb` and the `.sources` file, then `apply` with `mongodb_series: '8.0'` and
+    `mongodb_apt_key_url: https://pgp.mongodb.com/server-8.0.asc`; `versions` starts with `8.0.` and
+    the login works.
+- [ ] **Step 2: See cases 5 and 12 fail** on the present role.
+- [ ] **Step 3: `tasks/package.yml`:** after the series check, `find` under `/etc/apt`, recursive,
+  `*.list` and `*.sources` except `mongodb-org.sources`, with a line matching
+  `[^#]*repo\.mongodb\.org`; then an `assert` that nothing matched, whose message names the files.
+  `python3-pymongo` moves before the package source, with `update_cache: true`.
+- [ ] **Step 4: `vars/main.yml`:** `__mongodb_port` and `__mongodb_log_path` drop a comment behind the
+  value; `__mongodb_manage_admin_user` holds "there is an admin user" and `__mongodb_admin_roles` the
+  roles with their fallback, each used wherever the rule was repeated.
+- [ ] **Step 5: `tests/run.sh`** gives systemd 60 seconds to start, then prints the container's log
+  and fails; both CI jobs get `timeout-minutes: 30`.
+- [ ] **Step 6: `README.md`:** the new rows of the spec's Changes for users; `mongodb_conf` takes
+  `key = value` lines, from which the role reads `port` and `logpath`; the warning about pymongo on
+  Ubuntu is harmless; the first `ansible` version with the collection is not named.
+- [ ] **Step 7: See it pass** on both systems, and revert each of these alone: the source check
+  (12), its `[^#]*` (12), `mongodb_series` in the suite (13), the key variable (13), the comment in
+  the port (5), `listen` on the handler (5).
+- [ ] **Step 8: Commit:** `Stop on another MongoDB source and state the role's limits`.
+
 ## Finish
 
 1. `tests/lint.sh` and both `tests/run.sh` runs on the final commit; totals go in the report.
