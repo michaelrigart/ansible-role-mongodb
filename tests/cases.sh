@@ -300,9 +300,9 @@ sed -i 's/^/# /' /root/managed.list
 printf '%s\n' 'Types: deb' 'URIs: https://repo.mongodb.org/apt/other' 'Suites: stable' \
   'Components: main' 'Enabled: no' >/etc/apt/sources.list.d/disabled.sources
 stored_login first
-apply -e "$(admin '"uth"' '' '' "$local")"
+apply -e "$(admin '"e"' '' '' "$local")"
 rm /root/.mongodb.cnf
-expect 'the restrictions' "$(restrictions uth)" "$local"
+expect 'the restrictions' "$(restrictions e)" "$local"
 
 if grep -q '^ID=ubuntu$' /etc/os-release; then
   begin '13: MongoDB 8.0'

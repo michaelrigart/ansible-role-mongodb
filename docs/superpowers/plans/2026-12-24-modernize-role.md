@@ -256,8 +256,8 @@ __mongodb_port: >-
     `mongodb-org-9.0.list` to a file elsewhere that names `repo.mongodb.org`, `refuse`; the output
     names the link and the role's file is still absent. With `# ` in front of that line, the line
     itself in `/etc/apt/sources.list.d/archive/`, and a `disabled.sources` for the same host with
-    `Enabled: no`, `apply` with the password `uth`, which is part of both error texts, and
-    `[{clientSource: [127.0.0.1]}]`, which `mongosh` then shows, and with a `/root/.mongodb.cnf`
+    `Enabled: no`, `apply` with the password `e`, which is part of both error texts and of `'code'`,
+    and `[{clientSource: [127.0.0.1]}]`, which `mongosh` then shows, and with a `/root/.mongodb.cnf`
     whose login does not work;
   - case 13, only when `/etc/os-release` says `ubuntu`: purge the MongoDB packages and remove
     `/var/lib/mongodb` and the source file. `refuse` with `mongodb_series: '8.0'` alone; `apply`
@@ -308,11 +308,11 @@ __mongodb_port: >-
   `tasks/admin_user.yml` has five tasks: compare with the login and `check_mode: true`, passing
   `authentication_restrictions`, omitted when the key is missing; an `assert` that stops when a
   present user would change and the key is missing, whose message names the key and `[]`; the task
-  without a login, only after a refused one (`Authentication failed` or `'code': 18,`), which does
-  not fail on `not authorized` or `'code': 13,` when there are restrictions; two marks each, because
-  Ansible hides the password in messages, also inside a word; after that answer the same task
-  without them; and the arguments of the first task for real, when it found a change or after the
-  fourth.
+  without a login, only after a refused one (`Authentication failed` or `:\W*18\b`), which does not
+  fail on `not authorized` or `:\W*13\b` when there are restrictions; two marks each, without a
+  character in common, because Ansible hides the password in messages, also inside a word; after
+  that answer the same task without them; and the arguments of the first task for real, when it
+  found a change or after the fourth.
 - [x] **Step 6: `tests/run.sh`** gives systemd 60 seconds in all to start and finish booting, then
   prints the container's log and fails; both CI jobs get `timeout-minutes: 30`.
 - [x] **Step 7: `README.md`:** the new rows of the spec's Changes for users; `mongodb_conf` takes
