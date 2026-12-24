@@ -34,7 +34,8 @@ Inputs the spec implies that are most likely to bite. Each is pinned by the case
 2. `port=27018` without spaces in `mongodb_conf`: read like `port = 27018`. Case 5.
 3. `mongodb_admin_user:` left empty (null) instead of `{}`: means no admin user. Case 9.
 4. `roles` as a list instead of a comma-separated string: works. Case 6.
-5. `--tags configuration` alone, where the package tasks never ran: works. Case 3.
+5. `--tags configuration` alone, where the package tasks never ran: applies the change and restarts.
+   Case 3.
 
 ## Files
 
@@ -95,18 +96,24 @@ Deleted: `handlers/handlers.yml`, `templates/mongod.j2`.
   - `login <password> <port>`: prints the admin user's roles, sorted and joined by commas, through
     `mongosh`; non-zero when the login is refused.
   - `versions`: the distinct versions of the seven server packages.
+  - `admin <password> [roles] [state]`: prints the whole `mongodb_admin_user` as JSON, because `-e`
+    replaces the dictionary: `username: root`, `database: admin`, the five default roles and
+    `present` unless given.
+  - Every run in cases 2 to 8 and 11 passes an `admin` value. Unless the table says otherwise it is
+    `admin first` up to case 6, and `admin 12345` from case 7's successful run on. Each run starts
+    from the role's defaults: no setting carries over from the run before.
 
   | Case | Settings | Checks |
   |---|---|---|
   | 1 no password | defaults | `refuse`, and the output names `mongodb_admin_user.password`; `mongodb-org-server` is not installed; `/etc/apt/sources.list.d/mongodb-org.sources` does not exist |
   | 2 new server | `mongodb_pkg_version: 9.0.7`, password `first`, default roles | `versions` is `9.0.7`; `mongod` active and enabled; `ss` shows port 27017 on `127.0.0.1` only; `listDatabases` without a login fails; `login first 27017` gives the five default roles |
-  | 3 same again | as case 2; then with `--tags configuration`; then after `systemctl stop mongod` | `changed=0` the first two times; the third succeeds and `mongod` is active |
+  | 3 same again | as case 2, still pinned to 9.0.7; then with `--tags configuration` and `port=27018`, twice; then as case 2 again; then once more, unchanged, after `systemctl stop mongod` | `changed=0`; then `login first 27018` works, and the repeat gives `changed=0`; the last run succeeds, only its service task changed, and `login first 27017` works |
   | 4 upgrades | `--tags package`: pinned to 9.0.8 after `systemctl stop mongod`; then, after `systemctl start mongod`, `mongodb_pkg_state: latest` without a pin | `versions` is `9.0.8` and `mongod` is inactive; then the server's own `db.version()` is newer than 9.0.8 and equals `versions`. Then `refuse` with `mongodb_series: '8.0'`: the output names `mongodb_series`; `versions` and the checksum of the `.sources` file are unchanged |
   | 5 another port | `port=27018`, `logpath=/var/log/mongodb/other.log`, `test_caller_handler=true` | `login first 27018` works; `/etc/logrotate.d/mongodb` names `other.log`; the caller's handler ran, but only after the role |
-  | 6 changed roles | default configuration, `roles: [root, clusterAdmin]` | `login first 27017` gives `clusterAdmin,root` |
+  | 6 changed roles | default configuration, `admin first` with `roles: [root, clusterAdmin]` | `login first 27017` gives `clusterAdmin,root` |
   | 7 another password | password `12345` as a number, with `auth = true` and a `/root/.mongodb.cnf` with the login `root` and `first`, removed after the run | `refuse`; `login first 27017` works and `login 12345 27017` fails. Then without the `auth` line the run succeeds; with it back, `login 12345 27017` works and `login first 27017` fails |
-  | 8 log rotation | none | `logrotate -f /etc/logrotate.d/mongodb` leaves a `mongod.log-*.gz`; after another login the log is not empty |
-  | 9 empty settings | `mongodb_admin_user: null`, `mongodb_logrotate_options: []` | the run succeeds |
+  | 8 log rotation | none | `logrotate -f /etc/logrotate.d/mongodb` leaves a `mongod.log-*.gz`; the log's size right after it grows within 10 seconds of another login |
+  | 9 empty settings | `/etc/logrotate.d/mongodb` removed first; `mongodb_admin_user: null`, `mongodb_logrotate_options: []` | the run succeeds, the file is still absent, and `login 12345 27017` works |
   | 10 removal | `state: absent`: password `wrong`, with a `/root/.mongodb.cnf` with the login `root` and `12345`, removed after the run; then `12345`; then `12345` again | `refuse` and `login 12345 27017` works; succeeds and the login fails; `refuse` |
   | 11 stopped | `mongodb_service_state: stopped`, admin user set; then also port 27018 | after the first run `mongod` is inactive; after the second it still is, and `ExecMainStartTimestampMonotonic` has not changed |
 
@@ -190,12 +197,14 @@ __mongodb_port: >-
   `noble`, Debian `trixie`, `galaxy_tags: [database, mongodb, nosql]`, no `categories`.
 - [ ] **Step 9: See it pass.** `tests/run.sh ubuntu:24.04` and `tests/run.sh debian:13`, side by
   side, pass all 11 cases; `tests/lint.sh` exits 0.
-- [ ] **Step 10: Revert check.** Make each of these changes alone, see the named case fail on
-  Ubuntu, and undo it: the package list down to `mongodb-org` (2); `update_password: on_create` in
-  the second user task (2); the service task after the admin user (3); no `strict_compatibility:
-  false` (3); no package condition on the restart, no `package` tag on it, or no check that the
-  server was running (4); no series assert (4); no `environment` on the second user task (7); no
-  `stopped` condition on the restart (11).
+- [ ] **Step 10: Revert check.** Make each of these changes alone, see the named case fail, and undo
+  it, on Ubuntu unless it says otherwise: the package list down to `mongodb-org` (2);
+  `update_password: on_create` in the second user task (2); the service task after the admin user
+  (3); no `strict_compatibility: false` (3); no package condition on the restart, no `package` tag
+  on it, or no check that the server was running (4); no series assert (4); no `configuration` tag
+  on the restart (3); no `environment` on the second user task (7, on Debian: on Ubuntu the old
+  pymongo would hide it); no condition on the logrotate task (9); no `stopped` condition on the
+  restart (11).
 - [ ] **Step 11: Commit:** `Install and configure MongoDB on Ubuntu 24.04 and Debian 13`.
 
 ### Task 3: CI and README
