@@ -98,7 +98,8 @@ refused() {
 }
 
 versions() {
-  dpkg-query -W -f '${Version}\n' "${packages[@]}" | sort -u
+  dpkg-query -W -f '${db:Status-Status} ${Version}\n' "${packages[@]}" 2>&1 |
+    sed 's/^installed //' | sort -u
 }
 
 state() {
@@ -112,14 +113,16 @@ stored_login() {
 begin '1: refused settings'
 refuse
 grep -qF 'mongodb_admin_user.password' "$output" || fail 'the message does not name the password'
-while IFS='|' read -r -u 3 wrong message; do
+while IFS='|' read -r -u 3 wrong named; do
   refuse -e "$(admin '"first"' '' '' "$wrong")"
-  grep -qF "$message" "$output" || fail "the message for $wrong does not say '$message'"
+  grep -qF "$named" "$output" || fail "the message for $wrong does not name $named"
 done 3<<'VALUES'
-[{"clientSource": ["localhost"]}]|is not an IP address
-[{"clientSource": ["127.0.0.1"]}, {"clientSource": ["10.0.0.0/33"]}]|is not an IP address
-[{"clientSource": "127.0.0.1"}]|clientSource is not a list
-[{"clientSource": ["10.0.0.5"]}]|no restriction allows 127.0.0.1
+{}|authentication_restrictions
+[{"clientSource": "127.0.0.1"}]|clientSource
+[{"clientSource": ["db.example"]}]|db.example
+[{"clientSource": ["127.0.0.1"]}, {"clientSource": ["10.0.0.0/33"]}]|10.0.0.0/33
+[{"clientSource": ["::1", "10.0.0.5"]}]|127.0.0.1
+[{"clientSource": ["127.0.0.1"], "serverAddress": ["::1"]}]|127.0.0.1
 VALUES
 if dpkg-query -W mongodb-org-server 2>/dev/null; then fail 'MongoDB is installed'; fi
 [[ ! -e $source_file ]] || fail 'the package source exists'
@@ -170,8 +173,12 @@ works first 27017
 expect 'the running version' \
   "$(mongosh --quiet --username root --password first --eval 'db.version()')" "$latest"
 checksum=$(sha256sum "$source_file")
-refuse -e "$(admin '"first"')" -e '{"mongodb_series": "8.0"}'
-grep -qF 'mongodb_series' "$output" || fail 'the message does not name mongodb_series'
+for status in half-configured installed; do
+  sed -i "/^Package: mongodb-org-server$/,/^$/s/^Status: .*/Status: install ok $status/" \
+    /var/lib/dpkg/status
+  refuse -e "$(admin '"first"')" -e '{"mongodb_series": "8.0"}'
+  grep -qF 'mongodb_series' "$output" || fail "the message for $status does not name mongodb_series"
+done
 expect 'the version' "$(versions)" "$latest"
 expect 'the package source' "$(sha256sum "$source_file")" "$checksum"
 

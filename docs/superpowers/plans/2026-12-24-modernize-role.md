@@ -260,14 +260,20 @@ __mongodb_port: >-
     `/var/lib/mongodb` and the source file. `refuse` with `mongodb_series: '8.0'` alone; `apply`
     with also `mongodb_apt_key_url: https://pgp.mongodb.com/server-8.0.asc`; `versions` is one
     version, `8.0.` and a number, and the login works;
-  - case 1, before anything is installed: `refuse` for `[{clientSource: [localhost]}]`, for a second
-    restriction with `10.0.0.0/33`, for `[{clientSource: 127.0.0.1}]` and for `[{clientSource:
-    [10.0.0.5]}]`; each time the output names the reason.
+  - case 1, before anything is installed: `refuse` for `{}`, for `[{clientSource: 127.0.0.1}]`, for
+    a name, for a second restriction with `10.0.0.0/33`, for `[{clientSource: ['::1', 10.0.0.5]}]`
+    and for `127.0.0.1` with `serverAddress: ['::1']`; each time the output names the key or the
+    address;
+  - case 4: the run with `mongodb_series: '8.0'` comes twice, first with the server's status in
+    `/var/lib/dpkg/status` set to `half-configured`;
+  - `versions` prints the status of a package that is not `installed`, and dpkg's error for a
+    missing one.
 - [ ] **Step 2: See case 5 fail** on the present role; the reverts in step 8 show it for the others.
-- [ ] **Step 3: `tasks/package.yml`:** no service facts and no `__mongodb_was_running`. After the
-  series check, one command prints the files that name the repository: `find -L /etc/apt -maxdepth
-  2`, only `/etc/apt/sources.list` and `*.list` and `*.sources` directly in
-  `/etc/apt/sources.list.d`, without the role's own file, with `-exec sed -n
+- [ ] **Step 3: `tasks/package.yml`:** no service facts and no `__mongodb_was_running`. The series
+  check passes only without a server (`not-installed`, `config-files` or no output) or with one of
+  the series, whatever its status. After the series check, one command prints the files that name
+  the repository: `find -L /etc/apt -maxdepth 2`, only `/etc/apt/sources.list` and `*.list` and
+  `*.sources` directly in `/etc/apt/sources.list.d`, without the role's own file, with `-exec sed -n
   '/^[^#]*repo\.mongodb\.org/F' {} +`. It succeeds without a match and fails when a file cannot be
   read. Then an `assert` that it printed nothing, whose message names the files. The source is
   `ansible-role-mongodb`. After it one task refreshes the package lists, never changed; then
@@ -277,9 +283,10 @@ __mongodb_port: >-
   `systemctl show mongod --property=ActiveEnterTimestamp --value --timestamp=us+utc`, and nothing
   when `mongod` is not active. The restart runs when `mongod.conf` was written or that task printed
   a file. Behind the check on the password, `files/check_restrictions.py` gets the restrictions,
-  when there are any, and fails unless every restriction has `clientSource`, `serverAddress` or
-  both, each a list of addresses or ranges that MongoDB can read, and at least one restriction
-  allows `127.0.0.1` or `::1` for all its keys.
+  when the key is there, and fails unless they are a list in which every restriction has
+  `clientSource`, `serverAddress` or both, each a list of addresses or ranges that MongoDB can read,
+  and at least one restriction allows `127.0.0.1` for all its keys; pymongo reaches `localhost` only
+  over IPv4.
 - [ ] **Step 5: `vars/main.yml`:** `__mongodb_port` and `__mongodb_log_path` drop a comment behind
   the value; `__mongodb_manage_admin_user` holds "there is an admin user" and
   `__mongodb_admin_roles` the roles with their fallback, each used wherever the rule was repeated.
@@ -298,9 +305,9 @@ __mongodb_port: >-
   that MongoDB is active (4), the comment behind the port and behind the log path (5), `listen` on
   the handler (5), the restrictions in the first user task (6), the last task after the one without
   a login (7, 12), check mode in the first (6), a caller's dry run ignored in the last (10), the
-  assert on the missing key (6), the check on the restrictions (1), the source check (12), its
-  `[^#]*` (12), its `-L` (12), its depth limit (12), the series in the suite (13), the key variable
-  (13), the refresh before the source (13).
+  assert on the missing key (6), the check on the restrictions (1), any status but `installed` in
+  the series check (4), the source check (12), its `[^#]*` (12), its `-L` (12), its depth limit
+  (12), the series in the suite (13), the key variable (13), the refresh before the source (13).
 - [ ] **Step 9: Commit:** `Stop on another MongoDB source and restart by comparing times`.
 
 ## Finish

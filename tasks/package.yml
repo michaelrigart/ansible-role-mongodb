@@ -14,8 +14,8 @@
 - name: Check that the installed MongoDB belongs to mongodb_series
   ansible.builtin.assert:
     that: >-
-      __mongodb_server.stdout is not match('installed ')
-      or __mongodb_server.stdout is match('installed ' ~ (mongodb_series | string | regex_escape) ~ '\.')
+      __mongodb_server.stdout is match('((not-installed|config-files) |$)')
+      or __mongodb_server.stdout is match('[a-z-]+ ' ~ (mongodb_series | string | regex_escape) ~ '\.')
     fail_msg: >-
       MongoDB is {{ __mongodb_server.stdout }}, but mongodb_series is {{ mongodb_series }}. Upgrade
       MongoDB by hand first, or set mongodb_series and mongodb_apt_key_url to the installed series.

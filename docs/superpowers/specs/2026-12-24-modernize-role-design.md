@@ -95,9 +95,9 @@ admin user keeps the tag `configuration`, and the input check always runs.
 - **Input check.** When `mongodb_admin_user` is not empty, its `password` must not be empty, and its
   restrictions must be ones that MongoDB can read and that let the role log in. Both fail before
   anything is installed. `mongodb_admin_user: {}` still means "no admin user".
-- **Series check.** When `mongodb-org-server` is installed and its series is not `mongodb_series`,
-  the role stops before it changes the package source, and says to upgrade by hand or set the
-  variable.
+- **Series check.** When `mongodb-org-server` is installed, also when an installation broke off
+  halfway, and its series is not `mongodb_series`, the role stops before it changes the package
+  source, and says to upgrade by hand or set the variable.
 - **Source check.** When another file that `apt` reads, also through a link, names
   `repo.mongodb.org` outside a comment, the role stops before it installs or writes anything, and
   names the file. MongoDB's own instructions create such a file. Next to the role's source it stops
@@ -182,8 +182,8 @@ starts it, runs the cases inside it and removes the container. The image has no 
 `python3-debian`, like a minimal host. CI and a local run use the same script. Any case that prints
 `[DEPRECATION WARNING]` fails.
 
-1. **Refused settings:** without a password, and with restrictions that hold a name, a wrong range,
-   text instead of a list or no `127.0.0.1`, the role stops with a message that says so, and no
+1. **Refused settings:** without a password, and with restrictions that are no list, hold a name or
+   a wrong range, or keep out `127.0.0.1`, the role stops with a message that says so, and no
    MongoDB package is installed.
 2. **New server, pinned to 9.0.7:** one run gives all server packages at 9.0.7, a service that is
    running and enabled, a port open on 127.0.0.1 only, a refused command without a login, and an
@@ -193,7 +193,8 @@ starts it, runs the cases inside it and removes the container. The image has no 
    live after the next run.
 4. **Upgrades with only the tag `package`:** a stopped server goes to 9.0.8 and stays stopped. A
    running one, with `mongodb_pkg_state: latest`, then runs a version newer than 9.0.8. With
-   `mongodb_series: '8.0'` the role stops, and the server and its package source are unchanged.
+   `mongodb_series: '8.0'` the role stops, also when `dpkg` calls the server half-configured, and
+   the server and its package source are unchanged.
 5. **Another port:** MongoDB restarts on it and the same admin login works there. The `port` and
    `logpath` lines end in a comment. In the same play, a handler of the caller that was notified
    before the role is still waiting when the role ends, and the caller can notify `mongodb_restart`.

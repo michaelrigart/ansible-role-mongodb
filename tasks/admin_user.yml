@@ -49,5 +49,5 @@
     __mongodb_compared is changed
     or (__mongodb_without_login is changed
     and mongodb_admin_user.state == 'present'
-    and mongodb_admin_user.authentication_restrictions | default([], true) | length > 0
+    and mongodb_admin_user.authentication_restrictions | default([]) | length > 0
     and not ansible_check_mode)

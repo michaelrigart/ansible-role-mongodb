@@ -14,7 +14,7 @@
     executable: python3
   changed_when: false
   check_mode: false
-  when: mongodb_admin_user.authentication_restrictions | default([], true) | length > 0
+  when: mongodb_admin_user.authentication_restrictions is defined
   tags: always
 
 - name: Install MongoDB
