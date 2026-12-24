@@ -21,6 +21,7 @@
     - name: Apply the role
       ansible.builtin.import_role:
         name: "{{ playbook_dir | dirname }}"
+      check_mode: "{{ test_check_mode | default(ansible_check_mode) }}"
 
     - name: Check that the caller's handler still waits
       ansible.builtin.stat:

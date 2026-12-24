@@ -128,19 +128,20 @@ admin user keeps the tag `configuration`, and the input check always runs.
   MongoDB to answer. It connects to `localhost` without TLS, as today; a server that does not allow
   that needs `mongodb_admin_user: {}`. The module also sets the user's authentication restrictions,
   and clears them when it gets none. So an optional key `authentication_restrictions` in
-  `mongodb_admin_user` passes them on. Without that key, and with `state: present`, step 1 only asks
-  the module whether it would change the user. If it would, the role stops before the change and
-  asks for the key, `[]` for none.
-  1. Log in as the admin user, in its own `database`, and apply its roles or its `state: absent`.
-     This uses `update_password: on_create`, so an unchanged user is not rewritten. A refused login
-     is not yet an error; anything else is.
+  `mongodb_admin_user` passes them on. When that key is missing and step 1 finds that a present user
+  would change, the role stops there and asks for the key, `[]` for none.
+  1. Log in as the admin user, in its own `database`, and compare its roles, restrictions and state
+     in check mode, which changes nothing. A refused login is not yet an error; anything else is.
   2. Only after a refused login: apply the same user and state without a login, with
      `update_password: always`. MongoDB lets that create the first user on a server without users;
      with `on_create` the module would first look the user up, which MongoDB refuses there. On any
      other server with `auth = true` this step fails and the run stops, also for `state: absent`: a
      refused login does not prove that the user is gone. Without `auth = true` it works and sets the
-     password, roles and restrictions, as today. The module would by itself read a login from
-     `~/.mongodb.cnf`; this step gets another home directory, so that it cannot.
+     password and roles, and clears the restrictions, as today. The module would by itself read a
+     login from `~/.mongodb.cnf`; this step gets another home directory, so that it cannot.
+  3. Apply the settings with the login, with `update_password: on_create`: when step 1 found a
+     difference, or after step 2 when there are restrictions to set. MongoDB refuses restrictions on
+     a first user that is created without a login.
 - **Handlers.** One, `Restart mongod`, that listens to `mongodb_restart`, for playbooks that notify
   it. The role itself no longer does.
 - **Metadata.** Ubuntu `noble`, Debian `trixie`, `min_ansible_version: '2.21'`, `galaxy_tags`.
@@ -205,14 +206,15 @@ starts it, runs the cases inside it and removes the container. The image has no 
    log.
 9. **Empty `mongodb_admin_user` and `mongodb_logrotate_options`:** the run succeeds.
 10. **`state: absent`:** with a wrong password the run fails and the user still works, also when
-    `~/.mongodb.cnf` holds a working login; with the right one the user is gone; a repeat stops
-    instead of reporting success.
+    `~/.mongodb.cnf` holds a working login; with the right one a dry run (`check_mode: true` on the
+    role) keeps the user, and a real run removes it; a repeat stops instead of reporting success.
 11. **`mongodb_service_state: stopped`:** the first run stops MongoDB. A second one with a changed
     configuration succeeds, and systemd's start time of the service shows it was never started. An
     attempt to reach the admin user would fail this case, because nothing listens.
 12. **Another MongoDB source,** in a linked file: the role stops, names the file and does not write
     its own source. With that line commented out, and a copy in a folder that `apt` does not read,
-    the run succeeds.
+    the run succeeds. MongoDB has no users then, so this run also creates the first one, with
+    authentication restrictions.
 13. **MongoDB 8.0, only on Ubuntu:** after MongoDB and its data are removed, a run with only the
     series set fails, and a run with both variables then gives a server of series 8.0 with a working
     admin login.
@@ -264,7 +266,7 @@ system. `tests/test.yml` applies the checkout it sits in, whatever that folder i
    so the step that should work without a login could change or remove a user with someone else's.
    Options: allow it and say so in the README, or shut it off. Taken: shut it off, so that the
    variables alone decide what the role may do, and a leftover file cannot stop a new server from
-   getting its first user. To reverse: drop `environment` from the second task in
+   getting its first user. To reverse: drop `environment` from the task without a login in
    `tasks/admin_user.yml`.
 
 3. **The role stops when another file names MongoDB's repository.** MongoDB's own instructions add
@@ -280,5 +282,6 @@ system. `tests/test.yml` applies the checkout it sits in, whatever that folder i
    `authentication_restrictions` is missing. Taken: stop. The cost is one more key for whoever
    changes the roles of an existing user; a new server and an unchanged user do not need it. Not
    covered is another password on a server without `auth = true`: the login is refused there too,
-   and step 2 sets everything, as today. To reverse: drop the check and the `check_mode` line from
-   `tasks/admin_user.yml`.
+   and step 2 clears the restrictions when the key is missing, as today. A new server needs no key;
+   with one, the role creates the user first and adds the restrictions with its login. To reverse:
+   drop the check from `tasks/admin_user.yml`.

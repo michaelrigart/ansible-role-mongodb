@@ -249,10 +249,13 @@ __mongodb_port: >-
     restriction is still there;
   - case 7: the run without `auth = true` and the one after it pass the last restrictions, and
     `mongosh` shows them after each of the two; a last run with `[]` clears them;
+  - case 10: with the right password first a run with `check_mode: true` on the role, after which
+    the login still works;
   - case 12, another source: without the role's own source file, and with a link
     `mongodb-org-9.0.list` to a file elsewhere that names `repo.mongodb.org`, `refuse`; the output
     names the link and the role's file is still absent. With `# ` in front of that line, and the
-    line itself in `/etc/apt/sources.list.d/archive/`, `apply`;
+    line itself in `/etc/apt/sources.list.d/archive/`, `apply` with `[{clientSource: [127.0.0.1]}]`,
+    which `mongosh` then shows;
   - case 13, only when `/etc/os-release` says `ubuntu`: purge the MongoDB packages and remove
     `/var/lib/mongodb` and the source file. `refuse` with `mongodb_series: '8.0'` alone; `apply`
     with also `mongodb_apt_key_url: https://pgp.mongodb.com/server-8.0.asc`; `versions` starts with
@@ -274,10 +277,11 @@ __mongodb_port: >-
 - [ ] **Step 5: `vars/main.yml`:** `__mongodb_port` and `__mongodb_log_path` drop a comment behind
   the value; `__mongodb_manage_admin_user` holds "there is an admin user" and
   `__mongodb_admin_roles` the roles with their fallback, each used wherever the rule was repeated.
-  `tasks/admin_user.yml` passes `authentication_restrictions`, omitted when the key is missing. Its
-  first task runs in check mode when Ansible does, or when the state is `present` and the key is
-  missing; an `assert` after it then stops when that task reports a change, and its message names
-  the key and `[]`.
+  `tasks/admin_user.yml` has four tasks: compare with the login and `check_mode: true`, passing
+  `authentication_restrictions`, omitted when the key is missing; an `assert` that stops when a
+  present user would change and the key is missing, whose message names the key and `[]`; the task
+  without a login, only after a refused one, without restrictions; and the arguments of the first
+  task for real, when it found a change, or after the third when there are restrictions.
 - [ ] **Step 6: `tests/run.sh`** gives systemd 60 seconds to start, then prints the container's log
   and fails; both CI jobs get `timeout-minutes: 30`.
 - [ ] **Step 7: `README.md`:** the new rows of the spec's Changes for users; `mongodb_conf` takes
@@ -286,9 +290,11 @@ __mongodb_port: >-
 - [ ] **Step 8: See it pass** on both systems. Then revert each of these alone, and the ones of Task
   2 that changed: `/etc/mongod.conf` in the comparison (3), `/usr/bin/mongod` in it (4), the check
   that MongoDB is active (4), the comment behind the port and behind the log path (5), `listen` on
-  the handler (5), the restrictions in the first user task (6) and in the second (7), the assert on
-  the missing key (6), the source check (12), its `[^#]*` (12), its `-L` (12), its depth limit (12),
-  the series in the suite (13), the key variable (13), the refresh before the source (13).
+  the handler (5), the restrictions in the first user task (6), the last task after the one without
+  a login (7, 12), check mode in the first (6), a caller's dry run ignored in the last (10), the
+  assert on the missing key (6), the source check (12), its `[^#]*` (12), its `-L` (12), its depth
+  limit (12), the series in the suite (13), the key variable (13), the refresh before the source
+  (13).
 - [ ] **Step 9: Commit:** `Stop on another MongoDB source and restart by comparing times`.
 
 ## Finish

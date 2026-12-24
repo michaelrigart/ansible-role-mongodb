@@ -227,6 +227,8 @@ stored_login 12345
 refuse -e "$(admin '"wrong"' '' absent)"
 rm /root/.mongodb.cnf
 works 12345 27017
+apply -e "$(admin 12345 '' absent)" -e '{"test_check_mode": true}'
+works 12345 27017
 apply -e "$(admin 12345 '' absent)"
 expect 'the service' "$(state)" active
 refused 12345 27017
@@ -252,7 +254,8 @@ grep -qF "$other_source" "$output" || fail 'the message does not name the other 
 mkdir /etc/apt/sources.list.d/archive
 cp /root/managed.list /etc/apt/sources.list.d/archive/
 sed -i 's/^/# /' /root/managed.list
-apply -e "$(admin 12345)"
+apply -e "$(admin 12345 '' '' "$local")"
+expect 'the restrictions' "$(restrictions 12345)" "$local"
 
 if grep -q '^ID=ubuntu$' /etc/os-release; then
   begin '13: MongoDB 8.0'

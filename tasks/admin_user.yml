@@ -1,6 +1,6 @@
 ---
-- name: Log in as the admin user and apply its settings
-  community.mongodb.mongodb_user:
+- name: Log in as the admin user and compare its settings
+  community.mongodb.mongodb_user: &mongodb_admin_user
     login_user: '{{ mongodb_admin_user.username }}'
     login_password: '{{ mongodb_admin_user.password }}'
     login_database: '{{ mongodb_admin_user.database }}'
@@ -13,18 +13,16 @@
     authentication_restrictions: '{{ mongodb_admin_user.authentication_restrictions | default(omit) }}'
     state: '{{ mongodb_admin_user.state }}'
     update_password: on_create
-  check_mode: >-
-    {{ ansible_check_mode or (mongodb_admin_user.state == 'present'
-    and mongodb_admin_user.authentication_restrictions is not defined) }}
-  register: __mongodb_login
+  check_mode: true
+  register: __mongodb_compared
   failed_when:
-    - __mongodb_login is failed
-    - "'Authentication failed' not in __mongodb_login.msg"
+    - __mongodb_compared is failed
+    - "'Authentication failed' not in __mongodb_compared.msg"
 
 - name: Check that a changed admin user comes with its authentication restrictions
   ansible.builtin.assert:
     that: >-
-      __mongodb_login is not changed
+      __mongodb_compared is not changed
       or mongodb_admin_user.state != 'present'
       or mongodb_admin_user.authentication_restrictions is defined
     fail_msg: >-
@@ -38,9 +36,18 @@
     name: '{{ mongodb_admin_user.username }}'
     password: '{{ mongodb_admin_user.password }}'
     roles: '{{ __mongodb_admin_roles }}'
-    authentication_restrictions: '{{ mongodb_admin_user.authentication_restrictions | default(omit) }}'
     state: '{{ mongodb_admin_user.state }}'
     update_password: always
   environment:
     HOME: /nonexistent
-  when: "'Authentication failed' in __mongodb_login.msg | default('')"
+  register: __mongodb_without_login
+  when: "'Authentication failed' in __mongodb_compared.msg | default('')"
+
+- name: Apply the admin user's settings with its login
+  community.mongodb.mongodb_user: *mongodb_admin_user
+  when: >-
+    __mongodb_compared is changed
+    or (__mongodb_without_login is changed
+    and mongodb_admin_user.state == 'present'
+    and mongodb_admin_user.authentication_restrictions | default([], true) | length > 0
+    and not ansible_check_mode)
