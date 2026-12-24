@@ -20,9 +20,14 @@ docker build --quiet "${build[@]}" --tag "$tag" "$role/tests"
 container=$(docker run --detach "${options[@]}" --volume "$role:/role:ro" "$tag")
 trap 'docker rm --force "$container" >/dev/null' EXIT
 
-until docker exec "$container" test -S /run/systemd/private; do
-  [[ $(docker inspect --format '{{.State.Running}}' "$container") == true ]]
+for _ in {1..60}; do
+  if docker exec "$container" test -S /run/systemd/private; then break; fi
   sleep 1
 done
+docker exec "$container" test -S /run/systemd/private || {
+  docker logs "$container"
+  echo "FAILED: systemd does not start in $image" >&2
+  exit 1
+}
 docker exec "$container" systemctl is-system-running --wait || true
 docker exec "$container" /role/tests/cases.sh

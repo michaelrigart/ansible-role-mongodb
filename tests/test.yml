@@ -13,7 +13,9 @@
       ansible.builtin.debug:
         msg: This notifies a handler before the role runs
       changed_when: true
-      notify: Record that the caller's handler ran
+      notify:
+        - Record that the caller's handler ran
+        - mongodb_restart
       when: test_caller_handler | default(false) | bool
 
     - name: Apply the role

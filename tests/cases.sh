@@ -5,16 +5,18 @@ export PATH=/opt/ansible/bin:$PATH
 role=$(cd "$(dirname "$0")/.." && pwd)
 output=/root/output
 login_error=/root/login-error
-source_file=/etc/apt/sources.list.d/mongodb-org.sources
+source_file=/etc/apt/sources.list.d/ansible-role-mongodb.sources
 logrotate_file=/etc/logrotate.d/mongodb
 log=/var/log/mongodb/mongod.log
 packages=(mongodb-org mongodb-org-{database,server,mongos,shell,tools,database-tools-extra})
 default_roles='"root,readWriteAnyDatabase,clusterAdmin,userAdminAnyDatabase,dbAdminAnyDatabase"'
 sorted_roles=clusterAdmin,dbAdminAnyDatabase,readWriteAnyDatabase,root,userAdminAnyDatabase
 name=
+count=0
 
 begin() {
   name=$1
+  count=$((count + 1))
   echo "case $name"
 }
 
@@ -54,7 +56,9 @@ changed() {
 
 admin() {
   printf '{"mongodb_admin_user": {"username": "root", "database": "admin", "password": %s, ' "$1"
-  printf '"roles": %s, "state": "%s"}}' "${2:-$default_roles}" "${3:-present}"
+  printf '"roles": %s, "state": "%s"' "${2:-$default_roles}" "${3:-present}"
+  [[ -z ${4:-} ]] || printf ', "authentication_restrictions": %s' "$4"
+  printf '}}'
 }
 
 conf() {
@@ -68,6 +72,12 @@ login() {
     --authenticationDatabase admin \
     --eval 'db.getSiblingDB("admin").getUser("root").roles.map(r => r.role).sort().join()' \
     2>"$login_error"
+}
+
+restrictions() {
+  mongosh --quiet --username root --password "$1" --eval \
+    'JSON.stringify(db.getSiblingDB("admin").getUser("root",
+      {showAuthenticationRestrictions: true}).authenticationRestrictions)'
 }
 
 works() {
@@ -126,6 +136,12 @@ apply "${moved[@]}"
 works first 27018
 apply "${moved[@]}"
 changed 0
+cp /etc/mongod.conf /root/moved.conf
+apply "${pinned[@]}"
+works first 27017
+cp /root/moved.conf /etc/mongod.conf
+apply "${moved[@]}"
+works first 27018
 apply "${pinned[@]}"
 systemctl stop mongod
 apply "${pinned[@]}"
@@ -152,14 +168,27 @@ expect 'the package source' "$(sha256sum "$source_file")" "$checksum"
 
 begin '5: another port'
 apply -e "$(admin '"first"')" -e test_caller_handler=true \
-  -e "$(conf 'logpath=/var/log/mongodb/other.log' 'port=27018' 'auth = true')"
+  -e "$(conf 'logpath=/var/log/mongodb/other.log # moved' 'port=27018 # moved' 'auth = true')"
 works first 27018
-grep -q '^/var/log/mongodb/other.log ' "$logrotate_file" || fail 'the log path is not rotated'
+grep -qxF '/var/log/mongodb/other.log {' "$logrotate_file" || fail 'the log path is not rotated'
 [[ -e /run/caller-handler-ran ]] || fail "the caller's handler did not run"
 
-begin '6: changed roles'
-apply --tags configuration -e "$(admin '"first"' '["root", "clusterAdmin"]')"
+begin '6: changed admin user'
+roles='["root", "clusterAdmin"]'
+local='[{"clientSource":["127.0.0.1"]}]'
+wider='[{"clientSource":["127.0.0.1","10.0.0.0/8"]}]'
+refuse --tags configuration -e "$(admin '"first"' "$roles")"
+grep -qF 'authentication_restrictions' "$output" || fail 'the message does not name the key'
+expect 'the roles' "$(login first 27017)" "$sorted_roles"
+apply --tags configuration -e "$(admin '"first"' "$roles" '' "$local")"
 expect 'the roles' "$(login first 27017)" clusterAdmin,root
+expect 'the restrictions' "$(restrictions first)" "$local"
+apply --tags configuration -e "$(admin '"first"' "$roles" '' "$wider")"
+expect 'the restrictions' "$(restrictions first)" "$wider"
+apply --tags configuration -e "$(admin '"first"' "$roles" '' "$wider")"
+changed 0
+refuse --tags configuration -e "$(admin '"first"')"
+expect 'the restrictions' "$(restrictions first)" "$wider"
 
 begin '7: another password'
 stored_login first
@@ -167,10 +196,14 @@ refuse -e "$(admin 12345)"
 rm /root/.mongodb.cnf
 works first 27017
 refused 12345 27017
-apply -e "$(admin 12345)" -e "$(conf "logpath=$log" 'port = 27017')"
-apply -e "$(admin 12345)"
+apply -e "$(admin 12345 '' '' "$wider")" -e "$(conf "logpath=$log" 'port = 27017')"
+expect 'the restrictions' "$(restrictions 12345)" "$wider"
+apply -e "$(admin 12345 '' '' "$wider")"
 works 12345 27017
 refused first 27017
+expect 'the restrictions' "$(restrictions 12345)" "$wider"
+apply -e "$(admin 12345 '' '' '[]')"
+expect 'the restrictions' "$(restrictions 12345)" '[]'
 
 begin '8: log rotation'
 logrotate -f "$logrotate_file"
@@ -208,4 +241,29 @@ apply -e "$(admin 12345)" -e mongodb_service_state=stopped \
 expect 'the service' "$(state)" inactive
 expect 'the last start' "$(systemctl show mongod -p ExecMainStartTimestampMonotonic)" "$started"
 
-echo 'passed 11/11 cases'
+begin '12: another MongoDB source'
+other_source=/etc/apt/sources.list.d/mongodb-org-9.0.list
+echo 'deb https://repo.mongodb.org/apt/other stable/mongodb-org/9.0 main' >/root/managed.list
+ln -s /root/managed.list "$other_source"
+rm "$source_file"
+refuse -e "$(admin 12345)"
+grep -qF "$other_source" "$output" || fail 'the message does not name the other source'
+[[ ! -e $source_file ]] || fail 'the package source is back'
+mkdir /etc/apt/sources.list.d/archive
+cp /root/managed.list /etc/apt/sources.list.d/archive/
+sed -i 's/^/# /' /root/managed.list
+apply -e "$(admin 12345)"
+
+if grep -q '^ID=ubuntu$' /etc/os-release; then
+  begin '13: MongoDB 8.0'
+  DEBIAN_FRONTEND=noninteractive apt-get purge -y 'mongodb-*' >"$output" 2>&1 ||
+    fail 'MongoDB cannot be removed'
+  rm -rf /var/lib/mongodb "$source_file"
+  refuse -e "$(admin '"first"')" -e '{"mongodb_series": "8.0"}'
+  apply -e "$(admin '"first"')" -e '{"mongodb_series": "8.0"}' \
+    -e mongodb_apt_key_url=https://pgp.mongodb.com/server-8.0.asc
+  [[ $(versions) == 8.0.* ]] || fail "the version is $(versions)"
+  works first 27017
+fi
+
+echo "passed $count/$count cases"

@@ -2,7 +2,7 @@
 - name: Check that the admin user has a password
   ansible.builtin.assert:
     that: >-
-      mongodb_admin_user | default({}, true) | length == 0
+      not __mongodb_manage_admin_user
       or mongodb_admin_user.password | default('', true) | string | length > 0
     fail_msg: >-
       Set mongodb_admin_user.password, or set mongodb_admin_user to {} for no admin user.
@@ -16,15 +16,26 @@
   ansible.builtin.import_tasks: configuration.yml
   tags: configuration
 
+- name: Look for a version or configuration that MongoDB does not run yet # noqa: command-instead-of-module
+  ansible.builtin.shell:
+    cmd: |
+      systemctl is-active --quiet mongod || exit 0
+      start=$(systemctl show mongod --property=ActiveEnterTimestamp --value --timestamp=us+utc)
+      find /etc/mongod.conf /usr/bin/mongod -newerct "$start"
+  register: __mongodb_outdated
+  changed_when: false
+  check_mode: false
+  tags:
+    - package
+    - configuration
+
 - name: Restart MongoDB on its new version or configuration # noqa: no-handler
   ansible.builtin.service:
     name: mongod
     state: restarted
   when:
     - mongodb_service_state != 'stopped'
-    - >-
-      __mongodb_config | default({}) is changed
-      or (__mongodb_installed | default({}) is changed and __mongodb_was_running)
+    - __mongodb_config | default({}) is changed or __mongodb_outdated.stdout | length > 0
   tags:
     - package
     - configuration
@@ -39,6 +50,6 @@
 - name: Manage the admin user
   ansible.builtin.import_tasks: admin_user.yml
   when:
-    - mongodb_admin_user | default({}, true) | length > 0
+    - __mongodb_manage_admin_user
     - mongodb_service_state != 'stopped'
   tags: configuration
