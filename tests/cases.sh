@@ -210,9 +210,10 @@ expect 'the restrictions' "$(restrictions first)" "$wider"
 
 begin '7: another password'
 stored_login first
-refuse -e "$(admin 12345)"
+refuse -e "$(admin 12345 '' '' "$local")"
 rm /root/.mongodb.cnf
 works first 27017
+expect 'the restrictions' "$(restrictions first)" "$wider"
 refused 12345 27017
 apply -e "$(admin 12345 '' '' "$wider")" -e "$(conf "logpath=$log" 'port = 27017')"
 changed 3
@@ -266,7 +267,7 @@ expect 'the last start' "$(systemctl show mongod -p ExecMainStartTimestampMonoto
 
 begin '12: another MongoDB source'
 other_source=/etc/apt/sources.list.d/mongodb-org-9.0.list
-echo 'deb https://repo.mongodb.org/apt/other stable/mongodb-org/9.0 main' >/root/managed.list
+echo 'deb https://mirror.example/apt/other stable/mongodb-org/9.0 main' >/root/managed.list
 ln -s /root/managed.list "$other_source"
 rm "$source_file"
 refuse -e "$(admin 12345)"
@@ -275,7 +276,9 @@ grep -qF "$other_source" "$output" || fail 'the message does not name the other 
 mkdir /etc/apt/sources.list.d/archive
 cp /root/managed.list /etc/apt/sources.list.d/archive/
 sed -i 's/^/# /' /root/managed.list
+stored_login first
 apply -e "$(admin 12345 '' '' "$local")"
+rm /root/.mongodb.cnf
 expect 'the restrictions' "$(restrictions 12345)" "$local"
 
 if grep -q '^ID=ubuntu$' /etc/os-release; then

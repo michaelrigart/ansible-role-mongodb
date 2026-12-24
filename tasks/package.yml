@@ -24,6 +24,7 @@
     fail_msg: >-
       MongoDB is {{ __mongodb_server.stdout }}, but mongodb_series is {{ mongodb_series }}. Upgrade
       MongoDB by hand first, or set mongodb_series and mongodb_apt_key_url to the installed series.
+      If MongoDB was removed and its data may go, purge mongodb-org-server.
 
 - name: Look for other MongoDB package sources
   ansible.builtin.command:
@@ -51,7 +52,7 @@
       - -exec
       - sed
       - -n
-      - '/^[^#]*repo\.mongodb\.org/F'
+      - '/^[^#]*mongodb-org\//F'
       - '{}'
       - +
   register: __mongodb_other_sources

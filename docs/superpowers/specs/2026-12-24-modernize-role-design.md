@@ -100,11 +100,11 @@ admin user keeps the tag `configuration`, and the input check always runs.
   the role stops before it changes the package source, and says to upgrade by hand or set the
   variable. That includes an installation that broke off halfway, and a server that was removed but
   not purged, whose data can still be there.
-- **Source check.** When another file that `apt` reads, also through a link, names
-  `repo.mongodb.org` outside a comment, the role stops before it installs or writes anything, and
-  names the file. MongoDB's own instructions create such a file. Next to the role's source it stops
-  every `apt` command on the server, because the two name different keys, or it offers another
-  series.
+- **Source check.** When another file that `apt` reads, also through a link, names MongoDB's
+  repository outside a comment, by its path `mongodb-org/`, which a mirror has too, the role stops
+  before it installs or writes anything, and names the file. MongoDB's own instructions create such
+  a file. Next to the role's source it stops every `apt` command on the server, because the two name
+  different keys, or it offers another series.
 - **Packages.** `deb822_repository` writes `ansible-role-mongodb.sources`, a name that no other tool
   uses, with its own signing key, for the host's distribution and release. `install_python_debian:
   true` lets it fetch the library it needs, which a minimal host lacks. Two new variables:
@@ -221,10 +221,10 @@ starts it, runs the cases inside it and removes the container. The image has no 
 11. **`mongodb_service_state: stopped`:** the first run stops MongoDB. A second one with a changed
     configuration succeeds, and systemd's start time of the service shows it was never started. An
     attempt to reach the admin user would fail this case, because nothing listens.
-12. **Another MongoDB source,** in a linked file: the role stops, names the file and does not write
-    its own source. With that line commented out, and a copy in a folder that `apt` does not read,
-    the run succeeds. MongoDB has no users then, so this run also creates the first one, with
-    authentication restrictions.
+12. **Another MongoDB source,** a mirror in a linked file: the role stops, names the file and does
+    not write its own source. With that line commented out, and a copy in a folder that `apt` does
+    not read, the run succeeds. MongoDB has no users then, so this run also creates the first one,
+    with authentication restrictions, although `~/.mongodb.cnf` holds a login that does not work.
 13. **MongoDB 8.0, only on Ubuntu:** after MongoDB and its data are removed, a run with only the
     series set fails, and a run with both variables then gives a server of series 8.0 with a working
     admin login.
