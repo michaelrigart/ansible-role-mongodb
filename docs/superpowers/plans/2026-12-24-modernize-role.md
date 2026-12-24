@@ -1,7 +1,6 @@
 # Modernize the MongoDB role: implementation plan
 
-> **For agentic workers:** run this with the `plan-run` skill. The tasks are small and build on each
-> other, so the line's own session does them in order. Steps use checkboxes for tracking.
+> **Completed on 2026-12-24.** Do not run this plan again.
 
 **Goal:** the role installs and configures a working MongoDB on Ubuntu 24.04 and Debian 13 with
 current Ansible, proven by a test that runs it on both.
@@ -67,9 +66,9 @@ Deleted: `handlers/handlers.yml`, `templates/mongod.j2`.
 **Produces:** `tests/run.sh <image>` and `tests/lint.sh`, both exit 0 only when everything passes;
 `tests/test.yml`, which takes role variables through `-e` and `test_caller_handler=true` for case 5.
 
-- [ ] **Step 1: `tests/requirements.txt`:** `ansible==14.7.0` and `ansible-lint==26.11.1`.
-- [ ] **Step 2: `tests/inventory`:** `localhost ansible_connection=local`.
-- [ ] **Step 3: `tests/test.yml`:** one play on `all`, `become: true`, with three tasks and one
+- [x] **Step 1: `tests/requirements.txt`:** `ansible==14.7.0` and `ansible-lint==26.11.1`.
+- [x] **Step 2: `tests/inventory`:** `localhost ansible_connection=local`.
+- [x] **Step 3: `tests/test.yml`:** one play on `all`, `become: true`, with three tasks and one
   handler.
   - Task "Queue a handler of the caller", only when `test_caller_handler | default(false) | bool`: a
     changed no-op that notifies the handler.
@@ -78,16 +77,16 @@ Deleted: `handlers/handlers.yml`, `templates/mongod.j2`.
   - Task "Check that the caller's handler still waits", same condition: fails when
     `/run/caller-handler-ran` exists.
   - Handler: creates `/run/caller-handler-ran`.
-- [ ] **Step 4: `tests/Dockerfile`:** `ARG IMAGE`, `FROM ${IMAGE}`. Installs, without recommends,
+- [x] **Step 4: `tests/Dockerfile`:** `ARG IMAGE`, `FROM ${IMAGE}`. Installs, without recommends,
   `systemd systemd-sysv python3 python3-venv iproute2 logrotate ca-certificates`; puts the pinned
   `ansible` (not `ansible-lint`) from `requirements.txt` in `/opt/ansible`; removes
   `/var/lib/apt/lists/*`; `CMD ["/sbin/init"]`.
-- [ ] **Step 5: `tests/run.sh`:** takes the image name, or prints its usage and exits 2. Adds
+- [x] **Step 5: `tests/run.sh`:** takes the image name, or prints its usage and exits 2. Adds
   `--platform linux/amd64` for `debian:*`, because MongoDB has no arm64 packages there. Starts the
   container with `--privileged --cgroupns=private --tmpfs /run --tmpfs /tmp` and the checkout
   read-only at `/role`, runs `/role/tests/cases.sh`, and removes the container on exit, also after a
   failure.
-- [ ] **Step 6: `tests/cases.sh`:** the cases below, in this order, stopping at the first failure
+- [x] **Step 6: `tests/cases.sh`:** the cases below, in this order, stopping at the first failure
   with the case's name and the role's output. Helpers:
   - `apply [args]`: runs `tests/test.yml` with the arguments and must succeed.
   - `refuse [args]`: runs it and must fail; prints the output, so that a case can look for the
@@ -117,12 +116,12 @@ Deleted: `handlers/handlers.yml`, `templates/mongod.j2`.
   | 10 removal | `state: absent`: password `wrong`, with a `/root/.mongodb.cnf` with the login `root` and `12345`, removed after the run; then `12345`; then `12345` again | `refuse` and `login 12345 27017` works; succeeds and the login fails; `refuse` |
   | 11 stopped | `mongodb_service_state: stopped`, admin user set; then also port 27018 | after the first run `mongod` is inactive; after the second it still is, and `ExecMainStartTimestampMonotonic` has not changed |
 
-- [ ] **Step 7: `tests/lint.sh`:** runs `ansible-playbook --syntax-check -i tests/inventory
+- [x] **Step 7: `tests/lint.sh`:** runs `ansible-playbook --syntax-check -i tests/inventory
   tests/test.yml` and `ansible-lint --offline --strict`, and fails when either fails or prints
   `[DEPRECATION WARNING]`.
-- [ ] **Step 8: See it fail.** `tests/run.sh ubuntu:24.04` stops at case 1 with the error about the
+- [x] **Step 8: See it fail.** `tests/run.sh ubuntu:24.04` stops at case 1 with the error about the
   removed `include`; `tests/lint.sh` fails for the same reason.
-- [ ] **Step 9: Commit:** `Test the role on Ubuntu 24.04 and Debian 13`.
+- [x] **Step 9: Commit:** `Test the role on Ubuntu 24.04 and Debian 13`.
 
 ### Task 2: The role
 
@@ -132,10 +131,10 @@ Deleted: `handlers/handlers.yml`, `templates/mongod.j2`.
 `tasks/configuration.yml`, `handlers/main.yml`, `templates/logrotate.j2`, `meta/main.yml`; create
 `vars/main.yml`, `tasks/admin_user.yml`; delete `handlers/handlers.yml`, `templates/mongod.j2`.
 
-- [ ] **Step 1: `defaults/main.yml`:** as today, except: add `mongodb_series: '9.0'` and
+- [x] **Step 1: `defaults/main.yml`:** as today, except: add `mongodb_series: '9.0'` and
   `mongodb_apt_key_url: https://pgp.mongodb.com/server-9.asc`; `mongodb_pkg_state: present`;
   `mongodb_pkg_version: ''`; `mongodb_admin_user.password: ''`; no `mongodb_pymongo_ppa_repo`.
-- [ ] **Step 2: `vars/main.yml`:**
+- [x] **Step 2: `vars/main.yml`:**
 
 ```yaml
 __mongodb_packages:
@@ -154,7 +153,7 @@ __mongodb_port: >-
   | map('trim') | first | default(27017) }}
 ```
 
-- [ ] **Step 3: `tasks/main.yml`,** in this order. "There is an admin user" is `mongodb_admin_user |
+- [x] **Step 3: `tasks/main.yml`,** in this order. "There is an admin user" is `mongodb_admin_user |
   default({}, true) | length > 0`.
   1. An `assert`, tag `always`: there is no admin user, or `mongodb_admin_user.password |
      default('', true) | string | length > 0`. Its message names `mongodb_admin_user.password` and
@@ -168,7 +167,7 @@ __mongodb_port: >-
   4. The service task, tag `service`.
   5. `import_tasks` of `admin_user.yml`, tag `configuration`, when there is an admin user and
      `mongodb_service_state != 'stopped'`.
-- [ ] **Step 4: `tasks/package.yml`,** in this order:
+- [x] **Step 4: `tasks/package.yml`,** in this order:
   1. Gather the service facts (`service_facts`), then read the installed server: `dpkg-query -W -f
      '${db:Status-Status} ${Version}' mongodb-org-server`, never changed, never failed, also in
      check mode, registered as `__mongodb_server`.
@@ -182,22 +181,22 @@ __mongodb_port: >-
      `present` when pinned and `mongodb_pkg_state` otherwise, `update_cache: true`, registered as
      `__mongodb_installed`.
   5. `apt` for `python3-pymongo`, only when there is an admin user.
-- [ ] **Step 5: `tasks/configuration.yml`:** both templates as today with mode `'0644'`, the first
+- [x] **Step 5: `tasks/configuration.yml`:** both templates as today with mode `'0644'`, the first
   registered as `__mongodb_config`, the logrotate one only when `mongodb_logrotate_options |
   default([], true) | length > 0`. `logrotate.j2` starts with `{{ __mongodb_log_path }}`.
-- [ ] **Step 6: `tasks/admin_user.yml`:** two `community.mongodb.mongodb_user` tasks with the same
+- [x] **Step 6: `tasks/admin_user.yml`:** two `community.mongodb.mongodb_user` tasks with the same
   `database`, `name`, `password`, `roles` (today's default) and `state`, and `login_port`.
   1. With `login_user`, `login_password`, `login_database` (the user's own database),
      `strict_compatibility: false` and `update_password: on_create`. It fails only when the module
      failed with another message than one containing `Authentication failed`.
   2. Without a login, `update_password: always`, only after that message, with `environment: {HOME:
      /nonexistent}`, which keeps the module from reading `~/.mongodb.cnf`.
-- [ ] **Step 7: `handlers/main.yml`:** `Restart mongod`, `listen: mongodb_restart`.
-- [ ] **Step 8: `meta/main.yml`:** `role_name: mongodb`, `min_ansible_version: '2.21'`, Ubuntu
+- [x] **Step 7: `handlers/main.yml`:** `Restart mongod`, `listen: mongodb_restart`.
+- [x] **Step 8: `meta/main.yml`:** `role_name: mongodb`, `min_ansible_version: '2.21'`, Ubuntu
   `noble`, Debian `trixie`, `galaxy_tags: [database, mongodb, nosql]`, no `categories`.
-- [ ] **Step 9: See it pass.** `tests/run.sh ubuntu:24.04` and `tests/run.sh debian:13`, side by
+- [x] **Step 9: See it pass.** `tests/run.sh ubuntu:24.04` and `tests/run.sh debian:13`, side by
   side, pass all 11 cases; `tests/lint.sh` exits 0.
-- [ ] **Step 10: Revert check.** Make each of these changes alone, see the named case fail, and undo
+- [x] **Step 10: Revert check.** Make each of these changes alone, see the named case fail, and undo
   it, on Ubuntu unless it says otherwise: the package list down to `mongodb-org` (2);
   `update_password: on_create` in the second user task (2); the service task after the admin user
   (3); no `strict_compatibility: false` (3); no package condition on the restart, no `package` tag
@@ -205,7 +204,7 @@ __mongodb_port: >-
   on the restart (3) or on the admin user import (6); no `environment` on the second user task (7,
   on Debian: on Ubuntu the old pymongo would hide it); no condition on the logrotate task (9); no
   `stopped` condition on the restart (11).
-- [ ] **Step 11: Commit:** `Install and configure MongoDB on Ubuntu 24.04 and Debian 13`.
+- [x] **Step 11: Commit:** `Install and configure MongoDB on Ubuntu 24.04 and Debian 13`.
 
 ### Task 3: CI and README
 
@@ -213,19 +212,19 @@ __mongodb_port: >-
 
 **Files:** create `.github/workflows/ci.yml`; rewrite the variables part of `README.md`.
 
-- [ ] **Step 1: `.github/workflows/ci.yml`:** on `pull_request` and on pushes to `master`, with
+- [x] **Step 1: `.github/workflows/ci.yml`:** on `pull_request` and on pushes to `master`, with
   `permissions: contents: read`, on `ubuntu-24.04`. Actions are pinned to the spec's commit ids with
   the version as a comment, and `checkout` gets `persist-credentials: false`.
   - Job `lint`: Python 3.13, `pip install -r tests/requirements.txt`, `tests/lint.sh`.
   - Job `role`: `tests/run.sh` for `ubuntu:24.04` and `debian:13` in a matrix without `fail-fast`.
-- [ ] **Step 2: `README.md`:** requirements (systems, amd64 on Debian 13, `community.mongodb`),
+- [x] **Step 2: `README.md`:** requirements (systems, amd64 on Debian 13, `community.mongodb`),
   every variable with its default, an example for series 8.0 with
   `https://pgp.mongodb.com/server-8.0.asc`, an example playbook that takes the password from a
   vaulted variable, and one section "Changes from earlier versions" with every row of the spec's
   Changes for users, the second-source limit from its Risks, and removing the old 10gen source by
   hand.
-- [ ] **Step 3: Check.** `tests/lint.sh` exits 0, and each row of the spec's table is in the README.
-- [ ] **Step 4: Commit:** `Run the tests on every pull request and document the changes`.
+- [x] **Step 3: Check.** `tests/lint.sh` exits 0, and each row of the spec's table is in the README.
+- [x] **Step 4: Commit:** `Run the tests on every pull request and document the changes`.
 
 ### Task 4: Findings of the whole-branch review
 
@@ -234,7 +233,7 @@ __mongodb_port: >-
 **Files:** `tasks/package.yml`, `tasks/main.yml`, `tasks/admin_user.yml`, `vars/main.yml`,
 `tests/cases.sh`, `tests/test.yml`, `tests/run.sh`, `.github/workflows/ci.yml`, `README.md`.
 
-- [ ] **Step 1: Tests first.** In `tests/cases.sh`, count the cases for the last line, and:
+- [x] **Step 1: Tests first.** In `tests/cases.sh`, count the cases for the last line, and:
   - case 3: after the run on port 27018, keep a copy of `/etc/mongod.conf`; back on 27017, put the
     copy in place without a restart and run for 27018 again: `login first 27018` works; the run for
     27017 comes again before the check with a stopped server;
@@ -268,8 +267,8 @@ __mongodb_port: >-
     `/var/lib/dpkg/status` set to `half-configured`;
   - `versions` prints the status of a package that is not `installed`, and dpkg's error for a
     missing one.
-- [ ] **Step 2: See case 5 fail** on the present role; the reverts in step 8 show it for the others.
-- [ ] **Step 3: `tasks/package.yml`:** no service facts and no `__mongodb_was_running`. The series
+- [x] **Step 2: See case 5 fail** on the present role; the reverts in step 8 show it for the others.
+- [x] **Step 3: `tasks/package.yml`:** no service facts and no `__mongodb_was_running`. The series
   check passes only without a server (`not-installed`, `config-files` or no output) or with one of
   the series, whatever its status. After the series check, one command prints the files that name
   the repository: `find -L /etc/apt -maxdepth 2`, only `/etc/apt/sources.list` and `*.list` and
@@ -278,7 +277,7 @@ __mongodb_port: >-
   read. Then an `assert` that it printed nothing, whose message names the files. The source is
   `ansible-role-mongodb`. After it one task refreshes the package lists, never changed; then
   `python3-pymongo`; then the MongoDB packages. Neither refreshes again.
-- [ ] **Step 4: `tasks/main.yml`:** before the restart, with its tags, a task that prints the files
+- [x] **Step 4: `tasks/main.yml`:** before the restart, with its tags, a task that prints the files
   of `/etc/mongod.conf` and `/usr/bin/mongod` with `find -newerct <start>`, where the start is
   `systemctl show mongod --property=ActiveEnterTimestamp --value --timestamp=us+utc`, and nothing
   when `mongod` is not active. The restart runs when `mongod.conf` was written or that task printed
@@ -287,7 +286,7 @@ __mongodb_port: >-
   `clientSource`, `serverAddress` or both, each a list of addresses or ranges that MongoDB can read,
   and at least one restriction allows `127.0.0.1` for all its keys; pymongo reaches `localhost` only
   over IPv4.
-- [ ] **Step 5: `vars/main.yml`:** `__mongodb_port` and `__mongodb_log_path` drop a comment behind
+- [x] **Step 5: `vars/main.yml`:** `__mongodb_port` and `__mongodb_log_path` drop a comment behind
   the value; `__mongodb_manage_admin_user` holds "there is an admin user" and
   `__mongodb_admin_roles` the roles with their fallback, each used wherever the rule was repeated.
   `tasks/admin_user.yml` has four tasks: compare with the login and `check_mode: true`, passing
@@ -295,12 +294,12 @@ __mongodb_port: >-
   present user would change and the key is missing, whose message names the key and `[]`; the task
   without a login, only after a refused one, without restrictions; and the arguments of the first
   task for real, when it found a change, or after the third when there are restrictions.
-- [ ] **Step 6: `tests/run.sh`** gives systemd 60 seconds in all to start and finish booting, then
+- [x] **Step 6: `tests/run.sh`** gives systemd 60 seconds in all to start and finish booting, then
   prints the container's log and fails; both CI jobs get `timeout-minutes: 30`.
-- [ ] **Step 7: `README.md`:** the new rows of the spec's Changes for users; `mongodb_conf` takes
+- [x] **Step 7: `README.md`:** the new rows of the spec's Changes for users; `mongodb_conf` takes
   `key = value` lines, from which the role reads `port` and `logpath`; the warning about pymongo on
   Ubuntu is harmless; the first `ansible` version with the collection is not named.
-- [ ] **Step 8: See it pass** on both systems. Then revert each of these alone, and the ones of Task
+- [x] **Step 8: See it pass** on both systems. Then revert each of these alone, and the ones of Task
   2 that changed: `/etc/mongod.conf` in the comparison (3), `/usr/bin/mongod` in it (4), the check
   that MongoDB is active (4), the comment behind the port and behind the log path (5), `listen` on
   the handler (5), the restrictions in the first user task (6), the last task after the one without
@@ -308,7 +307,7 @@ __mongodb_port: >-
   assert on the missing key (6), the check on the restrictions (1), any status but `installed` in
   the series check (4), the source check (12), its `[^#]*` (12), its `-L` (12), its depth limit
   (12), the series in the suite (13), the key variable (13), the refresh before the source (13).
-- [ ] **Step 9: Commit:** `Stop on another MongoDB source and restart by comparing times`.
+- [x] **Step 9: Commit:** `Stop on another MongoDB source and restart by comparing times`.
 
 ## Finish
 

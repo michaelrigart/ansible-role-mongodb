@@ -1,6 +1,6 @@
 # Modernize the MongoDB role
 
-**Status:** In progress
+**Status:** Implemented, in the pull request of `feat/modernize`
 **Sign-off:** Michael, 2026-12-24: "I follow your recommendations", in answer to "Do you sign off
 this spec as it stands?"
 **Size:** about 300 lines of non-test code, added plus deleted: `tasks/`, `defaults/`, `vars/`,
