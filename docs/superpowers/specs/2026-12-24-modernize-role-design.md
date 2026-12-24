@@ -105,13 +105,15 @@ keeps the tag `configuration`, and the input check always runs.
   the new configuration.
 - **Service.** Unchanged, but now before the admin user.
 - **Admin user.** Skipped when `mongodb_service_state` is `stopped`. The port comes from the `port`
-  line in `mongodb_conf`, otherwise 27017.
-  1. Log in as the admin user and bring its roles in line. A refused login is not yet an error;
-     anything else is.
-  2. Only after a refused login: create the user without a login. MongoDB allows that on a server
-     without users. On any other server it refuses, and the run stops there.
+  line in `mongodb_conf`, otherwise 27017. The module waits up to 30 seconds for MongoDB to answer.
+  1. Log in as the admin user, in its own `database`, and bring its roles in line, or remove it for
+     `state: absent`. A refused login is not yet an error; anything else is.
+  2. Only after a refused login, and not for `state: absent`: create the user without a login.
+     MongoDB allows that on a server without users. On any other server it refuses, and the run
+     stops there. Without `auth = true` this step also updates an existing user's password, as today.
+  For `state: absent` a refused login counts as already removed.
 - **Handlers.** One, `Restart mongod`, that listens to `mongodb_restart`, so that name keeps
-  working.
+  working. It does nothing when `mongodb_service_state` is `stopped`.
 - **Metadata.** Ubuntu `noble`, Debian `trixie`, `min_ansible_version: '2.21'`, `galaxy_tags`.
 
 ## Changes for users
@@ -126,6 +128,7 @@ Each goes in the README.
 | No default admin password | the role now does create that user, and `1234` is public |
 | A failure to create or log in as the admin user stops the run | it was hidden |
 | A new admin password is set in MongoDB first, then in the variable | the role logs in with it |
+| `mongodb_service_state: stopped` keeps MongoDB stopped after a configuration change | the restart at the end of the play started it again |
 | `mongodb_pkg_version` and `mongodb_pkg_state` cover all server packages | they had no effect on the server |
 | `mongodb_pkg_state` defaults to `present`; `installed` is an error | Ansible removed it |
 | `mongodb_pymongo_ppa_repo` is gone | the PPA has nothing for these systems |
@@ -150,7 +153,9 @@ script. Any case that prints `[DEPRECATION WARNING]` fails.
 8. **Log rotation:** a forced rotation leaves a compressed copy, and MongoDB keeps writing to its
    log.
 9. **Empty `mongodb_admin_user` and `mongodb_logrotate_options`:** the run succeeds.
-10. **`mongodb_service_state: stopped`:** the run succeeds and MongoDB is stopped.
+10. **`state: absent`, twice:** the user is gone after the first run, and the second succeeds too.
+11. **`mongodb_service_state: stopped` with a changed configuration:** the run succeeds and
+    MongoDB is stopped.
 
 `.github/workflows/ci.yml` runs on every pull request and on pushes to `master`, with read-only
 permissions: one job for the syntax check and `ansible-lint`, and one that runs the script per
