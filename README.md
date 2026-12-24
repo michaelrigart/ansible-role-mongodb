@@ -84,7 +84,7 @@ Packages:
   upgrades one major version at a time and the role does not do that. Set both variables to the
   installed series, or upgrade by hand first. A server that was removed but not purged counts too.
 - `mongodb_pkg_version` and `mongodb_pkg_state` now cover all server packages. Before, they had no
-  effect on the server itself.
+  effect on the server itself. The role stops when the version does not belong to `mongodb_series`.
 - `mongodb_pkg_state` defaults to `present`, and only that and `latest` are allowed. The role does
   not remove MongoDB.
 - `mongodb_pymongo_ppa_repo` is gone. The role installs the system's own `python3-pymongo`.

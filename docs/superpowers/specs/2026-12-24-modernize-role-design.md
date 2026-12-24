@@ -114,9 +114,10 @@ admin user keeps the tag `configuration`, and the input check always runs.
   package lists are refreshed on every run, after the source is written, because a cache from before
   the new source would miss MongoDB, and a corrected key must reach the source first. The role asks
   `apt` for `mongodb_pkg_version`, or else for the pattern `<series>.*`, so that another repository
-  with a newer MongoDB cannot move the server to another series, whatever priority it has. With
-  `present` and no version, it asks only for packages that are not installed yet. `python3-pymongo`
-  is installed only when there is an admin user.
+  with a newer MongoDB cannot move the server to another series. If the server's own preferences
+  give that repository a priority above 1000, a new server is refused and an installed one is not
+  upgraded. With `present` and no version, it asks only for packages that are not installed yet.
+  `python3-pymongo` is installed only when there is an admin user.
 - **Configuration.** `mongod.conf` and the logrotate file are written as before. The log path comes
   from the `logpath = …` line in `mongodb_conf`, without a comment behind it, and otherwise is the
   package's `/var/log/mongodb/mongod.log`. A list with YAML lines is not read; the README says so.
@@ -174,7 +175,7 @@ Each goes in the README.
 | With `mongodb_service_state: stopped` the admin user is not created, changed or removed until a run with `started` | the service now comes before the user |
 | The role does not use a login from `~/.mongodb.cnf` | the login in `mongodb_admin_user` decides |
 | `mongodb_service_state: stopped` keeps MongoDB stopped after a configuration change | the restart at the end of the play started it again |
-| `mongodb_pkg_version` and `mongodb_pkg_state` cover all server packages | they had no effect on the server |
+| `mongodb_pkg_version` and `mongodb_pkg_state` cover all server packages; the version must belong to `mongodb_series` | they had no effect on the server |
 | The role restarts MongoDB itself, not at the end of the play, whenever it runs with an older version or configuration than the one on disk | the admin user step needs the new configuration, and an upgrade would otherwise not be live |
 | The play must gather facts | the package source depends on the system |
 | `mongodb_pkg_state` defaults to `present`; only that and `latest` are allowed | Ansible removed `installed`, and `absent` would now remove the server |
@@ -263,7 +264,8 @@ system. `tests/test.yml` applies the checkout it sits in, whatever that folder i
 | MongoDB drops the `key = value` format in a later series | the default series is fixed; cases 2 and 5 when it changes |
 | The refused login is recognised by the text "Authentication failed" | case 2 fails if the text changes; the run then stops and hides nothing |
 | `python3-pymongo` 3.11 is older than MongoDB 9.0 supports officially | cases 2, 5 and 6 on Ubuntu |
-| A second MongoDB source, added by hand, stops `apt` or offers a newer series than `mongodb_series` | the source check, case 12 |
+| A second MongoDB source, added by hand, stops `apt` | the source check, case 12 |
+| Another repository offers a newer series than `mongodb_series` | the version pattern, cases 4 and 13 |
 | MongoDB's repository is down or changes | CI fails; the role's own code is not at fault, and a rerun shows it |
 | Setting only `mongodb_series` leaves the wrong key | apt refuses the source and the run stops, case 13 |
 
