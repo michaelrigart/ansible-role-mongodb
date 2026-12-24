@@ -268,10 +268,11 @@ __mongodb_port: >-
     and as `9.0.*`, and the output names that variable;
   - case 4: before the run with `latest`, a run without a version gives `changed=0` and keeps 9.0.8;
     during both, a repository in `/srv/repo.mongodb.org` offers all packages as 99.0.0, with
-    priority 1000 in `/etc/apt/preferences.d/other`, and stays; before both, with priority 1001,
-    `latest` gives `changed=0`; after `latest` the version is the newest 9.0 one that `apt-cache
-    madison` lists; the run with `mongodb_series: '8.0'` comes three times, first with the server's
-    status in `/var/lib/dpkg/status` set to `config-files`, then to `half-configured`;
+    priority 1000 in `/etc/apt/preferences.d/other`, and stays; before both, with priority 1001 for
+    `mongodb-org-server` alone, `latest` leaves that package at 9.0.8; after `latest` the version is
+    the newest 9.0 one that `apt-cache madison` lists; the run with `mongodb_series: '8.0'` comes
+    three times, first with the server's status in `/var/lib/dpkg/status` set to `config-files`,
+    then to `half-configured`;
   - `versions` prints the status of a package that is not `installed`, and dpkg's error for a
     missing one.
 - [x] **Step 2: See case 5 fail** on the present role; the reverts in step 8 show it for the others.

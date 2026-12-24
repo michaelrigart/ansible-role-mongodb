@@ -117,9 +117,10 @@ admin user keeps the tag `configuration`, and the input check always runs.
   the new source would miss MongoDB, and a corrected key must reach the source first. The role asks
   `apt` for `mongodb_pkg_version`, or else for the pattern `<series>.*`, so that another repository
   with a newer MongoDB cannot move the server to another series. If the server's own preferences
-  give that repository a priority above 1000, a new server is refused and an installed one is not
-  upgraded. With `present` and no version, it asks only for packages that are not installed yet.
-  `python3-pymongo` is installed only when there is an admin user.
+  give another version of a package a priority above 1000, a new server is refused, and on an
+  installed one that package is not upgraded. With `present` and no version, it asks only for
+  packages that are not installed yet. `python3-pymongo` is installed only when there is an admin
+  user.
 - **Configuration.** `mongod.conf` and the logrotate file are written as before. The log path comes
   from the `logpath = …` line in `mongodb_conf`, without a comment behind it, and otherwise is the
   package's `/var/log/mongodb/mongod.log`. A list with YAML lines is not read; the README says so.
@@ -178,7 +179,7 @@ Each goes in the README.
 | The role does not use a login from `~/.mongodb.cnf` | the login in `mongodb_admin_user` decides |
 | `mongodb_service_state: stopped` keeps MongoDB stopped after a configuration change | the restart at the end of the play started it again |
 | `mongodb_pkg_version` and `mongodb_pkg_state` cover all server packages; the version must be an exact one of `mongodb_series` | they had no effect on the server |
-| `apt` is asked only for versions of `mongodb_series`; when its preferences give another version a priority above 1000, `latest` upgrades nothing and a new server is refused | another repository could move the server to another series |
+| `apt` is asked only for versions of `mongodb_series`; when its preferences give another version of a package a priority above 1000, `latest` does not upgrade that package, and a new server is refused | another repository could move the server to another series |
 | The role restarts MongoDB itself, not at the end of the play, whenever it runs with an older version or configuration than the one on disk | the admin user step needs the new configuration, and an upgrade would otherwise not be live |
 | The play must gather facts | the package source depends on the system |
 | `mongodb_pkg_state` defaults to `present`; only that and `latest` are allowed | Ansible removed `installed`, and `absent` would now remove the server |
@@ -207,10 +208,10 @@ starts it, runs the cases inside it and removes the container. The image has no 
 4. **Upgrades with only the tag `package`:** a stopped server goes to 9.0.8 and stays stopped. A
    running one stays at 9.0.8 without a version, and with `mongodb_pkg_state: latest` then runs the
    newest 9.0 version of MongoDB's repository, although another repository offers 99.0.0 with
-   priority 1000. With priority 1001 `latest` changes nothing. That repository has
-   `repo.mongodb.org` in its path and stays for the cases after this one. With `mongodb_series:
-   '8.0'` the role stops, also when `dpkg` calls the server half-configured or removed but not
-   purged, and the server and its package source are unchanged.
+   priority 1000. With priority 1001 for its server package, `latest` leaves the server at 9.0.8.
+   That repository has `repo.mongodb.org` in its path and stays for the cases after this one. With
+   `mongodb_series: '8.0'` the role stops, also when `dpkg` calls the server half-configured or
+   removed but not purged, and the server and its package source are unchanged.
 5. **Another port:** MongoDB restarts on it and the same admin login works there. The `port` and
    `logpath` lines end in a comment. In the same play, a handler of the caller that was notified
    before the role is still waiting when the role ends, and the caller can notify `mongodb_restart`.

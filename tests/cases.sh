@@ -107,7 +107,7 @@ state() {
 }
 
 prefer_other() {
-  printf '%s\n' 'Package: mongodb-org*' 'Pin: version 99.*' "Pin-Priority: $1" \
+  printf '%s\n' "Package: $1" 'Pin: version 99.*' "Pin-Priority: $2" \
     >/etc/apt/preferences.d/other
 }
 
@@ -181,14 +181,13 @@ for package in "${packages[@]}"; do
     'Size: 1' "SHA256: $(sha256sum </dev/null | cut -d' ' -f1)" ''
 done >/srv/repo.mongodb.org/Packages
 echo 'deb [trusted=yes] file:/srv/repo.mongodb.org ./' >/etc/apt/sources.list.d/other.list
-prefer_other 1001
+prefer_other mongodb-org-server 1001
 apply --tags package -e "$(admin '"first"')" -e mongodb_pkg_state=latest
-changed 0
-expect 'the version' "$(versions)" 9.0.8
-prefer_other 1000
+expect 'the server' "$(dpkg-query -W -f '${Version}' mongodb-org-server)" 9.0.8
+prefer_other 'mongodb-org*' 1000
 apply --tags package -e "$(admin '"first"')"
 changed 0
-expect 'the version' "$(versions)" 9.0.8
+expect 'the server' "$(dpkg-query -W -f '${Version}' mongodb-org-server)" 9.0.8
 apply --tags package -e "$(admin '"first"')" -e mongodb_pkg_state=latest
 latest=$(versions)
 expect 'the version' "$latest" \
