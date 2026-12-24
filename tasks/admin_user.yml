@@ -1,0 +1,31 @@
+---
+- name: Log in as the admin user and apply its settings
+  community.mongodb.mongodb_user:
+    login_user: '{{ mongodb_admin_user.username }}'
+    login_password: '{{ mongodb_admin_user.password }}'
+    login_database: '{{ mongodb_admin_user.database }}'
+    login_port: '{{ __mongodb_port }}'
+    strict_compatibility: false
+    database: '{{ mongodb_admin_user.database }}'
+    name: '{{ mongodb_admin_user.username }}'
+    password: '{{ mongodb_admin_user.password }}'
+    roles: "{{ mongodb_admin_user.roles | default('readWrite,dbAdmin,userAdmin') }}"
+    state: '{{ mongodb_admin_user.state }}'
+    update_password: on_create
+  register: __mongodb_login
+  failed_when:
+    - __mongodb_login is failed
+    - "'Authentication failed' not in __mongodb_login.msg"
+
+- name: Apply the admin user's settings without a login
+  community.mongodb.mongodb_user:
+    login_port: '{{ __mongodb_port }}'
+    database: '{{ mongodb_admin_user.database }}'
+    name: '{{ mongodb_admin_user.username }}'
+    password: '{{ mongodb_admin_user.password }}'
+    roles: "{{ mongodb_admin_user.roles | default('readWrite,dbAdmin,userAdmin') }}"
+    state: '{{ mongodb_admin_user.state }}'
+    update_password: always
+  environment:
+    HOME: /nonexistent
+  when: "'Authentication failed' in __mongodb_login.msg | default('')"

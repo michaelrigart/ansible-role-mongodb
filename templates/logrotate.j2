@@ -1,4 +1,4 @@
-{{ mongodb_conf.logpath }} {
+{{ __mongodb_log_path }} {
 {% for option in mongodb_logrotate_options %}
   {{ option }}
 {% endfor %}

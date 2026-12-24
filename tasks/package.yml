@@ -1,40 +1,54 @@
 ---
+- name: Look up which services are running
+  ansible.builtin.service_facts:
 
-- name: add APT key
-  apt_key:
-    url: http://docs.mongodb.org/10gen-gpg-key.asc
-    id: 7F0CEB10
+- name: Remember whether MongoDB was running
+  ansible.builtin.set_fact:
+    __mongodb_was_running: >-
+      {{ ansible_facts.services['mongod.service'].state | default('') == 'running' }}
 
-- name: add APT repository
-  apt_repository:
-    repo: 'deb http://downloads-distro.mongodb.org/repo/ubuntu-upstart dist 10gen'
+- name: Look up the installed MongoDB version
+  ansible.builtin.command:
+    argv:
+      - dpkg-query
+      - --show
+      - --showformat=${db:Status-Status} ${Version}
+      - mongodb-org-server
+  register: __mongodb_server
+  changed_when: false
+  failed_when: false
+  check_mode: false
 
-- name: install specific MongoDB version
-  apt:
-    pkg: 'mongodb-org={{ mongodb_pkg_version }}'
-    state: installed
-    update_cache: yes
-    cache_valid_time: 3600
-  when: mongodb_pkg_version
+- name: Check that the installed MongoDB belongs to mongodb_series
+  ansible.builtin.assert:
+    that: >-
+      __mongodb_server.stdout is not match('installed ')
+      or __mongodb_server.stdout is match('installed ' ~ (mongodb_series | string | regex_escape) ~ '\.')
+    fail_msg: >-
+      MongoDB is {{ __mongodb_server.stdout }}, but mongodb_series is {{ mongodb_series }}. Upgrade
+      MongoDB by hand first, or set mongodb_series and mongodb_apt_key_url to the installed series.
 
-- name: install current/latest MongoDB version
-  apt:
-    pkg: mongodb-org
-    state: '{{ mongodb_pkg_state }}'
-    update_cache: yes
-    cache_valid_time: 3600
-  when: not mongodb_pkg_version
+- name: Add the MongoDB package source
+  ansible.builtin.deb822_repository:
+    name: mongodb-org
+    types: deb
+    uris: "https://repo.mongodb.org/apt/{{ ansible_facts['distribution'] | lower }}"
+    suites: "{{ ansible_facts['distribution_release'] }}/mongodb-org/{{ mongodb_series }}"
+    components: "{{ 'multiverse' if ansible_facts['distribution'] == 'Ubuntu' else 'main' }}"
+    signed_by: '{{ mongodb_apt_key_url }}'
+    install_python_debian: true
 
-- name: add repository to install pymongo from
-  apt_repository:
-    repo: '{{ mongodb_pymongo_ppa_repo }}'
-    update_cache: yes
-  when: mongodb_pymongo_ppa_repo != None and mongodb_admin_user
+- name: Install the MongoDB packages
+  ansible.builtin.apt:
+    name: >-
+      {{ __mongodb_packages | map('regex_replace', '$', '=' ~ mongodb_pkg_version
+      if mongodb_pkg_version else '') | list }}
+    state: "{{ 'present' if mongodb_pkg_version else mongodb_pkg_state }}"
+    update_cache: true
+  register: __mongodb_installed
 
-- name: install pymongo to create mongodb users
-  apt:
-    pkg: python-pymongo
-    state: installed
-    update_cache: yes
-    cache_valid_time: 3600
-  when: mongodb_admin_user
+- name: Install pymongo to manage the admin user
+  ansible.builtin.apt:
+    name: python3-pymongo
+    state: present
+  when: mongodb_admin_user | default({}, true) | length > 0

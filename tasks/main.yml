@@ -1,14 +1,44 @@
 ---
+- name: Check that the admin user has a password
+  ansible.builtin.assert:
+    that: >-
+      mongodb_admin_user | default({}, true) | length == 0
+      or mongodb_admin_user.password | default('', true) | string | length > 0
+    fail_msg: >-
+      Set mongodb_admin_user.password, or set mongodb_admin_user to {} for no admin user.
+  tags: always
 
-- include: package.yml
+- name: Install MongoDB
+  ansible.builtin.import_tasks: package.yml
   tags: package
 
-- include: configuration.yml
+- name: Configure MongoDB
+  ansible.builtin.import_tasks: configuration.yml
   tags: configuration
 
-- name: start/stop mongodb service
-  service:
+- name: Restart MongoDB on its new version or configuration # noqa: no-handler
+  ansible.builtin.service:
+    name: mongod
+    state: restarted
+  when:
+    - mongodb_service_state != 'stopped'
+    - >-
+      __mongodb_config | default({}) is changed
+      or (__mongodb_installed | default({}) is changed and __mongodb_was_running)
+  tags:
+    - package
+    - configuration
+
+- name: Start or stop MongoDB
+  ansible.builtin.service:
     name: mongod
     state: '{{ mongodb_service_state }}'
     enabled: '{{ mongodb_service_enabled }}'
   tags: service
+
+- name: Manage the admin user
+  ansible.builtin.import_tasks: admin_user.yml
+  when:
+    - mongodb_admin_user | default({}, true) | length > 0
+    - mongodb_service_state != 'stopped'
+  tags: configuration

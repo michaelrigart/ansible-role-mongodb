@@ -1,11 +1,6 @@
 ---
-
-- name: mongodb_reload
-  service:
-    name: mongod
-    state: reloaded
-
-- name: mongodb_restart
-  service:
+- name: Restart mongod
+  ansible.builtin.service:
     name: mongod
     state: restarted
+  listen: mongodb_restart

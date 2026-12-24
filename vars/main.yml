@@ -1,0 +1,15 @@
+---
+__mongodb_packages:
+  - mongodb-org
+  - mongodb-org-database
+  - mongodb-org-server
+  - mongodb-org-mongos
+  - mongodb-org-shell
+  - mongodb-org-tools
+  - mongodb-org-database-tools-extra
+__mongodb_log_path: >-
+  {{ mongodb_conf | select('match', '\s*logpath\s*=') | map('regex_replace', '^\s*logpath\s*=\s*', '')
+  | map('trim') | first | default('/var/log/mongodb/mongod.log') }}
+__mongodb_port: >-
+  {{ mongodb_conf | select('match', '\s*port\s*=') | map('regex_replace', '^\s*port\s*=\s*', '')
+  | map('trim') | first | default(27017) }}
