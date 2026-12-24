@@ -1,3 +1,28 @@
-- hosts: all
-  roles:
-    - { role: ../../ansible-role-mongodb, become: true }
+---
+- name: Test the role
+  hosts: all
+  become: true
+  handlers:
+    - name: Record that the caller's handler ran
+      ansible.builtin.file:
+        path: /run/caller-handler-ran
+        state: touch
+        mode: '0644'
+  tasks:
+    - name: Queue a handler of the caller
+      ansible.builtin.debug:
+        msg: This notifies a handler before the role runs
+      changed_when: true
+      notify: Record that the caller's handler ran
+      when: test_caller_handler | default(false) | bool
+
+    - name: Apply the role
+      ansible.builtin.import_role:
+        name: "{{ playbook_dir | dirname }}"
+
+    - name: Check that the caller's handler still waits
+      ansible.builtin.stat:
+        path: /run/caller-handler-ran
+      register: test_marker
+      failed_when: test_marker.stat.exists
+      when: test_caller_handler | default(false) | bool
