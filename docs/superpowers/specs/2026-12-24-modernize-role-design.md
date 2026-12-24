@@ -1,7 +1,8 @@
 # Modernize the MongoDB role
 
 **Status:** In progress
-**Sign-off:** pending
+**Sign-off:** Michael, 2026-12-24: "I follow your recommendations", in answer to "Do you sign off
+this spec as it stands?"
 **Size:** about 300 lines of non-test code, added plus deleted: `tasks/`, `defaults/`, `vars/`,
 `handlers/`, `meta/`, `templates/` and one workflow, all small files that are mostly rewritten.
 Tests add about 190 lines.
