@@ -107,9 +107,10 @@ keeps the tag `configuration`, and the input check always runs.
   installed only when there is an admin user.
 - **Configuration.** `mongod.conf` and the logrotate file are written as before. The log path comes
   from the `logpath` line in `mongodb_conf`, and otherwise is the package's
-  `/var/log/mongodb/mongod.log`. When `mongod.conf` changed and the service state is not `stopped`,
-  the role restarts MongoDB at once with a task of its own, so the next steps talk to the new
-  configuration. It does not flush handlers, which would also run those other roles have waiting.
+  `/var/log/mongodb/mongod.log`. When `mongod.conf` or a server package changed and the service
+  state is not `stopped`, the role restarts MongoDB at once with a task of its own, so the next
+  steps talk to the new server and configuration. It does not flush handlers, which would also run
+  those other roles have waiting.
 - **Service.** Unchanged, but now before the admin user.
 - **Admin user.** Skipped when `mongodb_service_state` is `stopped`. The port comes from the `port`
   line in `mongodb_conf`, otherwise 27017. The module waits up to 30 seconds for MongoDB to answer.
@@ -141,7 +142,7 @@ Each goes in the README.
 | After `state: absent` has worked, set `mongodb_admin_user: {}`; a second run with it stops | the role cannot log in to confirm that the user is gone |
 | With `mongodb_service_state: stopped` the admin user is not created, changed or removed until a run with `started` | the service now comes before the user |
 | `mongodb_service_state: stopped` keeps MongoDB stopped after a configuration change | the restart at the end of the play started it again |
-| `mongodb_pkg_version` and `mongodb_pkg_state` cover all server packages | they had no effect on the server |
+| `mongodb_pkg_version` and `mongodb_pkg_state` cover all server packages, and a changed package restarts MongoDB | they had no effect on the server |
 | `mongodb_pkg_state` defaults to `present`; `installed` is an error | Ansible removed it |
 | `mongodb_pymongo_ppa_repo` is gone | the PPA has nothing for these systems |
 | `mongodb_reload` is gone | the service cannot reload |
@@ -159,8 +160,8 @@ starts it, runs the cases inside it and removes the container. The image has no 
    running and enabled, a port open on 127.0.0.1 only, a refused command without a login, and an
    admin login with exactly the configured roles.
 3. **Same run again:** `changed=0`.
-4. **`mongodb_pkg_state: latest`, no pin:** the server is newer than 9.0.8. With `mongodb_series:
-   '8.0'` the role stops, and the server and its package source are unchanged.
+4. **`mongodb_pkg_state: latest`, no pin:** the running server is newer than 9.0.8. With
+   `mongodb_series: '8.0'` the role stops, and the server and its package source are unchanged.
 5. **Another port:** MongoDB restarts on it and the same admin login works there. In the same play,
    a handler of the caller that was notified before the role is still waiting when the role ends.
 6. **Changed roles:** the admin user has exactly the new roles.
@@ -206,3 +207,13 @@ system. `tests/test.yml` applies the checkout it sits in, whatever that folder i
 | A second MongoDB source, added by hand, offers a newer series than `mongodb_series` | not caught when `mongodb_pkg_state` is `latest`: the role manages only its own source, and the README says so |
 | MongoDB's repository is down or changes | CI fails; the role's own code is not at fault, and a rerun shows it |
 | Setting only `mongodb_series` leaves the wrong key | apt refuses the source and the run stops |
+
+## Decisions made without you
+
+1. **MongoDB restarts after its packages change.** The pin and `latest` now reach the server, but
+   the new package does not restart it: after an upgrade from 9.0.8 to 9.0.9, 9.0.8 kept running.
+   Options: leave it to the user and say so in the README, or restart. Taken: restart, because a run
+   would otherwise report an upgrade that is not live, and the package's own script still restarts a
+   server that is managed the old way, through `/etc/init.d`. It only happens on a run that installs
+   another version, which the user asks for with `mongodb_pkg_version` or `latest`. To reverse: drop
+   the package condition from the restart task in `tasks/configuration.yml`.
