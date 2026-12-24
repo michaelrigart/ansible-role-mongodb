@@ -128,9 +128,9 @@ admin user keeps the tag `configuration`, and the input check always runs.
   MongoDB to answer. It connects to `localhost` without TLS, as today; a server that does not allow
   that needs `mongodb_admin_user: {}`. The module also sets the user's authentication restrictions,
   and clears them when it gets none. So an optional key `authentication_restrictions` in
-  `mongodb_admin_user` passes them on, and without that key step 1 only asks the module whether it
-  would change the user. If it would, the role stops before the change and asks for the key, `[]`
-  for none.
+  `mongodb_admin_user` passes them on. Without that key, and with `state: present`, step 1 only asks
+  the module whether it would change the user. If it would, the role stops before the change and
+  asks for the key, `[]` for none.
   1. Log in as the admin user, in its own `database`, and apply its roles or its `state: absent`.
      This uses `update_password: on_create`, so an unchanged user is not rewritten. A refused login
      is not yet an error; anything else is.
@@ -159,8 +159,8 @@ Each goes in the README.
 | A failure to create or log in as the admin user stops the run | it was hidden |
 | The admin user is managed over `localhost` without TLS; a server that does not allow that, or a new replica set member, needs `mongodb_admin_user: {}` | the connection is as before, but its failure was hidden |
 | Changing an existing admin user needs the new key `authentication_restrictions` in `mongodb_admin_user`, `[]` for none; the user then has exactly the configured roles and restrictions | the role now does log in, and the module clears restrictions that it is not given |
-| On a server without `auth = true` the role does not ask for that key: a run without it clears the admin user's restrictions, and they are still gone when `auth = true` comes back | the role cannot tell there whether the user exists; it sets everything, as before |
-| A new admin password is set in MongoDB first, then in the variable | the role logs in with it |
+| Setting another admin password on a server without `auth = true` does not ask for that key: without it, the run also clears the user's restrictions, and they are still gone when `auth = true` comes back | the login with the new password is refused, so the role cannot tell whether the user exists; it sets everything, as before |
+| With `auth = true`, a new admin password is set in MongoDB first, then in the variable | the role logs in with it |
 | After `state: absent` has worked, set `mongodb_admin_user: {}`; a second run with it stops | the role cannot log in to confirm that the user is gone |
 | With `mongodb_service_state: stopped` the admin user is not created, changed or removed until a run with `started` | the service now comes before the user |
 | The role does not use a login from `~/.mongodb.cnf` | the login in `mongodb_admin_user` decides |
@@ -198,8 +198,9 @@ starts it, runs the cases inside it and removes the container. The image has no 
    can change, the same run again gives `changed=0`, and a run without the key then stops and keeps
    them.
 7. **Another password:** with `auth = true` the run fails and the old password still works, also
-   when `~/.mongodb.cnf` holds a working login; without `auth = true` the run succeeds, and once it
-   is back only the new password works and the given authentication restrictions are still there.
+   when `~/.mongodb.cnf` holds a working login; without `auth = true` the run succeeds and sets the
+   given authentication restrictions, and once it is back only the new password works and they are
+   still there.
 8. **Log rotation:** a forced rotation leaves a compressed copy, and MongoDB keeps writing to its
    log.
 9. **Empty `mongodb_admin_user` and `mongodb_logrotate_options`:** the run succeeds.
@@ -277,6 +278,7 @@ system. `tests/test.yml` applies the checkout it sits in, whatever that folder i
    anywhere. No module shows them. Options: only warn in the README, read them with `mongosh`, which
    puts the password on a command line, or stop when a change is due and the key
    `authentication_restrictions` is missing. Taken: stop. The cost is one more key for whoever
-   changes the roles of an existing user; a new server and an unchanged user do not need it. A
-   server without `auth = true` is not covered: there the role sets everything, as today. To
-   reverse: drop the check and the `check_mode` line from `tasks/admin_user.yml`.
+   changes the roles of an existing user; a new server and an unchanged user do not need it. Not
+   covered is another password on a server without `auth = true`: the login is refused there too,
+   and step 2 sets everything, as today. To reverse: drop the check and the `check_mode` line from
+   `tasks/admin_user.yml`.

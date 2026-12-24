@@ -247,8 +247,8 @@ __mongodb_port: >-
     `[{clientSource: [127.0.0.1, 10.0.0.0/8]}]` and nothing else changed, `apply`: it shows the new
     restriction; again: `changed=0`. Without the key and with the first roles, `refuse`, and the
     restriction is still there;
-  - case 7: the run without `auth = true` and the one after it pass the last restrictions, which
-    `mongosh` then shows; a last run with `[]` clears them;
+  - case 7: the run without `auth = true` and the one after it pass the last restrictions, and
+    `mongosh` shows them after each of the two; a last run with `[]` clears them;
   - case 12, another source: without the role's own source file, and with a link
     `mongodb-org-9.0.list` to a file elsewhere that names `repo.mongodb.org`, `refuse`; the output
     names the link and the role's file is still absent. With `# ` in front of that line, and the
