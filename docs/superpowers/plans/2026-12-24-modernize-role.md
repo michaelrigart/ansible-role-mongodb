@@ -99,9 +99,9 @@ Deleted: `handlers/handlers.yml`, `templates/mongod.j2`.
   | Case | Settings | Checks |
   |---|---|---|
   | 1 no password | defaults | `refuse`, and the output names `mongodb_admin_user.password`; `mongodb-org-server` is not installed; `/etc/apt/sources.list.d/mongodb-org.sources` does not exist |
-  | 2 new server | `mongodb_pkg_version: 9.0.8`, password `first`, default roles | `versions` is `9.0.8`; `mongod` active and enabled; `ss` shows port 27017 on `127.0.0.1` only; `listDatabases` without a login fails; `login first 27017` gives the five default roles |
+  | 2 new server | `mongodb_pkg_version: 9.0.7`, password `first`, default roles | `versions` is `9.0.7`; `mongod` active and enabled; `ss` shows port 27017 on `127.0.0.1` only; `listDatabases` without a login fails; `login first 27017` gives the five default roles |
   | 3 same again | as case 2; then with `--tags configuration`; then after `systemctl stop mongod` | `changed=0` the first two times; the third succeeds and `mongod` is active |
-  | 4 latest | `mongodb_pkg_state: latest`, no pin, `--tags package` | the server's own `db.version()` is newer than 9.0.8 and equals `versions`. Then `refuse` with `mongodb_series: '8.0'`: the output names `mongodb_series`; `versions` and the checksum of the `.sources` file are unchanged |
+  | 4 upgrades | `--tags package`: pinned to 9.0.8 after `systemctl stop mongod`; then, after `systemctl start mongod`, `mongodb_pkg_state: latest` without a pin | `versions` is `9.0.8` and `mongod` is inactive; then the server's own `db.version()` is newer than 9.0.8 and equals `versions`. Then `refuse` with `mongodb_series: '8.0'`: the output names `mongodb_series`; `versions` and the checksum of the `.sources` file are unchanged |
   | 5 another port | `port=27018`, `logpath=/var/log/mongodb/other.log`, `test_caller_handler=true` | `login first 27018` works; `/etc/logrotate.d/mongodb` names `other.log`; the caller's handler ran, but only after the role |
   | 6 changed roles | default configuration, `roles: [root, clusterAdmin]` | `login first 27017` gives `clusterAdmin,root` |
   | 7 another password | password `12345` as a number, with `auth = true` and a `/root/.mongodb.cnf` with the login `root` and `first`, removed after the run | `refuse`; `login first 27017` works and `login 12345 27017` fails. Then without the `auth` line the run succeeds; with it back, `login 12345 27017` works and `login first 27017` fails |
@@ -157,15 +157,14 @@ __mongodb_port: >-
   3. "Restart MongoDB on its new version or configuration", tags `package` and `configuration`,
      `state: restarted`, with `# noqa: no-handler`. When `mongodb_service_state != 'stopped'` and
      either `__mongodb_config | default({})` changed, or `__mongodb_installed | default({})` changed
-     while `__mongodb_server.stdout` started with `installed `. So a first install with only
-     `package` does not start an unconfigured server.
+     while `mongod.service` was `running` in the service facts from before the installation.
   4. The service task, tag `service`.
   5. `import_tasks` of `admin_user.yml`, tag `configuration`, when there is an admin user and
      `mongodb_service_state != 'stopped'`.
 - [ ] **Step 4: `tasks/package.yml`,** in this order:
-  1. Read the installed server: `dpkg-query -W -f '${db:Status-Status} ${Version}'
-     mongodb-org-server`, never changed, never failed, also in check mode, registered as
-     `__mongodb_server`.
+  1. Gather the service facts (`service_facts`), then read the installed server: `dpkg-query -W -f
+     '${db:Status-Status} ${Version}' mongodb-org-server`, never changed, never failed, also in
+     check mode, registered as `__mongodb_server`.
   2. `assert`: the output does not start with `installed `, or it matches `'installed ' ~
      (mongodb_series | string | regex_escape) ~ '\.'`. The message names the installed version and
      `mongodb_series`, and says to upgrade by hand or set the variable.
@@ -194,8 +193,9 @@ __mongodb_port: >-
 - [ ] **Step 10: Revert check.** Make each of these changes alone, see the named case fail on
   Ubuntu, and undo it: the package list down to `mongodb-org` (2); `update_password: on_create` in
   the second user task (2); the service task after the admin user (3); no `strict_compatibility:
-  false` (3); no package condition on the restart, or no `package` tag on it (4); no series assert
-  (4); no `environment` on the second user task (7); no `stopped` condition on the restart (11).
+  false` (3); no package condition on the restart, no `package` tag on it, or no check that the
+  server was running (4); no series assert (4); no `environment` on the second user task (7); no
+  `stopped` condition on the restart (11).
 - [ ] **Step 11: Commit:** `Install and configure MongoDB on Ubuntu 24.04 and Debian 13`.
 
 ### Task 3: CI and README

@@ -108,11 +108,12 @@ admin user keeps the tag `configuration`, and the input check always runs.
 - **Configuration.** `mongod.conf` and the logrotate file are written as before. The log path comes
   from the `logpath` line in `mongodb_conf`, and otherwise is the package's
   `/var/log/mongodb/mongod.log`.
-- **Restart.** When `mongod.conf` changed, or an installed server was upgraded, and the service
-  state is not `stopped`, the role restarts MongoDB at once with a task of its own, so the next
-  steps talk to the new server and configuration. The task has the tags `package` and
-  `configuration`, so a run of either alone restarts too. It does not flush handlers, which would
-  also run those other roles have waiting.
+- **Restart.** When `mongod.conf` changed, or new packages replaced those of a running server, and
+  the service state is not `stopped`, the role restarts MongoDB at once with a task of its own, so
+  the next steps talk to the new server and configuration. The task has the tags `package` and
+  `configuration`, so a run of either alone restarts too. A server that was not running is left to
+  the service step, so `--tags package` never starts one that is not configured yet. The task does
+  not flush handlers, which would also run those other roles have waiting.
 - **Service.** Unchanged, but now before the admin user.
 - **Admin user.** Skipped when `mongodb_service_state` is `stopped`. The port comes from the `port`
   line in `mongodb_conf`, otherwise 27017. The module waits up to 30 seconds for MongoDB to answer.
@@ -160,14 +161,14 @@ starts it, runs the cases inside it and removes the container. The image has no 
 `[DEPRECATION WARNING]` fails.
 
 1. **No password:** the role stops with its message, and no MongoDB package is installed.
-2. **New server, pinned to 9.0.8:** one run gives all server packages at 9.0.8, a service that is
+2. **New server, pinned to 9.0.7:** one run gives all server packages at 9.0.7, a service that is
    running and enabled, a port open on 127.0.0.1 only, a refused command without a login, and an
    admin login with exactly the configured roles.
 3. **Same run again:** `changed=0`. With MongoDB stopped by hand, the next run starts it and
    succeeds.
-4. **`mongodb_pkg_state: latest`, no pin, only the tag `package`:** the running server is newer than
-   9.0.8. With `mongodb_series: '8.0'` the role stops, and the server and its package source are
-   unchanged.
+4. **Upgrades with only the tag `package`:** a stopped server goes to 9.0.8 and stays stopped. A
+   running one, with `mongodb_pkg_state: latest`, then runs a version newer than 9.0.8. With
+   `mongodb_series: '8.0'` the role stops, and the server and its package source are unchanged.
 5. **Another port:** MongoDB restarts on it and the same admin login works there. In the same play,
    a handler of the caller that was notified before the role is still waiting when the role ends.
 6. **Changed roles:** the admin user has exactly the new roles.
@@ -222,9 +223,9 @@ system. `tests/test.yml` applies the checkout it sits in, whatever that folder i
    package does not restart it: after an upgrade from 9.0.8 to 9.0.9, 9.0.8 kept running. Options:
    leave it to the user and say so in the README, or restart. Taken: restart, because a run would
    otherwise report an upgrade that is not live, and the package's own script still restarts a
-   server that is managed the old way, through `/etc/init.d`. It only happens on a run that installs
-   another version, which the user asks for with `mongodb_pkg_version` or `latest`. To reverse: drop
-   the package condition from the restart task in `tasks/main.yml`.
+   server that is managed the old way, through `/etc/init.d`. It only happens to a running server,
+   on a run that installs another version, which the user asks for with `mongodb_pkg_version` or
+   `latest`. To reverse: drop the package condition from the restart task in `tasks/main.yml`.
 2. **The role ignores `~/.mongodb.cnf`.** The module reads a login from that file when it gets none,
    so the step that should work without a login could change or remove a user with someone else's.
    Options: allow it and say so in the README, or shut it off. Taken: shut it off, so that the
