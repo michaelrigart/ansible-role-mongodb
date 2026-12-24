@@ -92,8 +92,9 @@ Order in `tasks/main.yml`: check input, packages, configuration, restart, servic
 parts use `import_tasks`, so the tags `package`, `configuration` and `service` keep working; the
 admin user keeps the tag `configuration`, and the input check always runs.
 
-- **Input check.** When `mongodb_admin_user` is not empty, its `password` must not be empty. This
-  fails before anything is installed. `mongodb_admin_user: {}` still means "no admin user".
+- **Input check.** When `mongodb_admin_user` is not empty, its `password` must not be empty, and its
+  restrictions must be ones that MongoDB can read and that let the role log in. Both fail before
+  anything is installed. `mongodb_admin_user: {}` still means "no admin user".
 - **Series check.** When `mongodb-org-server` is installed and its series is not `mongodb_series`,
   the role stops before it changes the package source, and says to upgrade by hand or set the
   variable.
@@ -181,7 +182,9 @@ starts it, runs the cases inside it and removes the container. The image has no 
 `python3-debian`, like a minimal host. CI and a local run use the same script. Any case that prints
 `[DEPRECATION WARNING]` fails.
 
-1. **No password:** the role stops with its message, and no MongoDB package is installed.
+1. **Refused settings:** without a password, and with restrictions that hold a name, a wrong range,
+   text instead of a list or no `127.0.0.1`, the role stops with a message that says so, and no
+   MongoDB package is installed.
 2. **New server, pinned to 9.0.7:** one run gives all server packages at 9.0.7, a service that is
    running and enabled, a port open on 127.0.0.1 only, a refused command without a login, and an
    admin login with exactly the configured roles.
@@ -283,5 +286,7 @@ system. `tests/test.yml` applies the checkout it sits in, whatever that folder i
    changes the roles of an existing user; a new server and an unchanged user do not need it. Not
    covered is another password on a server without `auth = true`: the login is refused there too,
    and step 2 clears the restrictions when the key is missing, as today. A new server needs no key;
-   with one, the role creates the user first and adds the restrictions with its login. To reverse:
-   drop the check from `tasks/admin_user.yml`.
+   with one, the role creates the user first and adds the restrictions with its login. A mistake in
+   them would then lock the only user out, because MongoDB does not check the addresses when a user
+   is updated. So the role checks them itself before it changes anything. To reverse: drop that
+   check from `tasks/main.yml` and the one on the missing key from `tasks/admin_user.yml`.

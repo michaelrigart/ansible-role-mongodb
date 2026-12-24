@@ -109,9 +109,18 @@ stored_login() {
   printf '[client]\nuser=root\npass=%s\n' "$1" >/root/.mongodb.cnf
 }
 
-begin '1: no password'
+begin '1: refused settings'
 refuse
 grep -qF 'mongodb_admin_user.password' "$output" || fail 'the message does not name the password'
+while IFS='|' read -r -u 3 wrong message; do
+  refuse -e "$(admin '"first"' '' '' "$wrong")"
+  grep -qF "$message" "$output" || fail "the message for $wrong does not say '$message'"
+done 3<<'VALUES'
+[{"clientSource": ["localhost"]}]|is not an IP address
+[{"clientSource": ["127.0.0.1"]}, {"clientSource": ["10.0.0.0/33"]}]|is not an IP address
+[{"clientSource": "127.0.0.1"}]|clientSource is not a list
+[{"clientSource": ["10.0.0.5"]}]|no restriction allows 127.0.0.1
+VALUES
 if dpkg-query -W mongodb-org-server 2>/dev/null; then fail 'MongoDB is installed'; fi
 [[ ! -e $source_file ]] || fail 'the package source exists'
 
@@ -265,7 +274,7 @@ if grep -q '^ID=ubuntu$' /etc/os-release; then
   refuse -e "$(admin '"first"')" -e '{"mongodb_series": "8.0"}'
   apply -e "$(admin '"first"')" -e '{"mongodb_series": "8.0"}' \
     -e mongodb_apt_key_url=https://pgp.mongodb.com/server-8.0.asc
-  [[ $(versions) == 8.0.* ]] || fail "the version is $(versions)"
+  [[ $(versions) =~ ^8\.0\.[0-9]+$ ]] || fail "the version is $(versions)"
   works first 27017
 fi
 

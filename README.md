@@ -37,7 +37,7 @@ Role Variables
 | `password` | `''` | required |
 | `roles` | `root,readWriteAnyDatabase,clusterAdmin,userAdminAnyDatabase,dbAdminAnyDatabase` | roles, as a list or separated by commas |
 | `state` | `present` | `present` or `absent` |
-| `authentication_restrictions` | none | list such as `[{clientSource: ['127.0.0.1']}]`, or `[]`; needed to change an existing user. `clientSource` must include `127.0.0.1`, because the role logs in from there |
+| `authentication_restrictions` | none | list such as `[{clientSource: ['127.0.0.1']}]`, or `[]`; needed to change an existing user. The role stops when they keep out `127.0.0.1`, because it logs in from there |
 
 The role manages this user over `localhost` without TLS. Set `mongodb_admin_user` to `{}` for a
 server that does not allow that, and for a new member of a replica set.
