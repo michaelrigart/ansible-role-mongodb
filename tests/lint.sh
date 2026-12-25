@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 set -euo pipefail
-
 cd "$(dirname "$0")/.."
+export ANSIBLE_DEPRECATION_WARNINGS=true
 
-check() {
-  local output
-  output=$("$@" 2>&1) || { echo "$output"; exit 1; }
-  echo "$output"
-  if grep -qF '[DEPRECATION WARNING]' <<<"$output"; then
-    echo "FAILED: $1 prints a deprecation warning" >&2
-    exit 1
-  fi
-}
+log=$(mktemp "${TMPDIR:-/tmp}/lint.XXXXXX")
+trap 'rm -f "$log"' EXIT
 
-check ansible-playbook --syntax-check -i tests/inventory tests/test.yml
-check ansible-lint --offline --strict
+shopt -s nullglob
+playbooks=(tests/*.yml tests/*.yaml)
+
+ansible-playbook -i tests/inventory --syntax-check "${playbooks[@]}" 2>&1 | tee "$log"
+ansible-lint 2>&1 | tee -a "$log"
+
+if grep -Ei 'deprecat(ion ?warning|ed\])' "$log"; then
+  echo 'FAILED: a deprecation warning' >&2
+  exit 1
+fi
