@@ -11,7 +11,7 @@ step 3, signed in `michaelrigart/ansible-role-aliases` at `609a894b6ab9e0be75569
 Michael asked on 2026-12-25 to run the role lines in parallel, so this one does not wait for steps 1
 and 2; its merge does.
 
-**Status:** In progress
+**Status:** Implemented by the pull request from `feat/standard-ci`; Task 5 runs on that pull request
 
 ## What is special here
 
@@ -43,15 +43,15 @@ and 2; its merge does.
 **Files:** replace `.github/workflows/ci.yml` and `tests/lint.sh`; create `.ansible-lint`; modify
 `tests/requirements.txt`
 
-- [ ] **Step 1:** Copy the three files from aliases and set the four pins. `git hash-object` prints the
+- [x] **Step 1:** Copy the three files from aliases and set the four pins. `git hash-object` prints the
   same ids as in aliases, and `tests/lint.sh` is executable.
-- [ ] **Step 2:** In an environment with exactly these pins, `tests/lint.sh` exits 0 with
+- [x] **Step 2:** In an environment with exactly these pins, `tests/lint.sh` exits 0 with
   `Profile 'production' was required, and it passed`. With a task without a name in `tests/test.yml` it
   exits non-zero. Restore that.
-- [ ] **Step 3:** Put a stand-in `ansible-lint` that exits 0 first on the `PATH`, so that only the syntax
+- [x] **Step 3:** Put a stand-in `ansible-lint` that exits 0 first on the `PATH`, so that only the syntax
   check can fail. As it is, `tests/lint.sh` exits 0. With an unknown play key in a second playbook
   `tests/broken.yml` it exits non-zero and names that file. Remove both.
-- [ ] **Step 4:** Commit: `Run the standard CI and publish from a version tag`
+- [x] **Step 4:** Commit: `Run the standard CI and publish from a version tag`
 
 ## Task 2: The container
 
@@ -59,16 +59,16 @@ and 2; its merge does.
 
 **Files:** modify `tests/run.sh`, `tests/Dockerfile`
 
-- [ ] **Step 1:** In the Dockerfile, install with `pip install -c /requirements.txt ansible`. In
+- [x] **Step 1:** In the Dockerfile, install with `pip install -c /requirements.txt ansible`. In
   `run.sh`, start the container with `--name "${tag/:/-}-$$"`. Before it starts `cases.sh`, `run.sh`
   compares `pip freeze` in the container with the `ansible-core` line of `tests/requirements.txt`. It
   prints that line when they match, and else fails with
   `FAILED: the container does not have the pinned ansible-core`.
-- [ ] **Step 2:** `bash -n` accepts both scripts in `tests/`, and the name that `run.sh` builds for
+- [x] **Step 2:** `bash -n` accepts both scripts in `tests/`, and the name that `run.sh` builds for
   `ubuntu:24.04` and `debian:13` is a valid container name. The comparison, run against a local
   environment with these pins, succeeds, and fails against one with another `ansible-core`. The
   containers themselves are checked in Task 5.
-- [ ] **Step 3:** Commit: `Test with the pinned ansible-core in a named container`
+- [x] **Step 3:** Commit: `Test with the pinned ansible-core in a named container`
 
 ## Task 3: Metadata and README
 
@@ -76,20 +76,20 @@ and 2; its merge does.
 
 **Files:** modify `meta/main.yml`, `README.md`
 
-- [ ] **Step 1:** Add `namespace: michaelrigart` as the first key of `galaxy_info`, and use
+- [x] **Step 1:** Add `namespace: michaelrigart` as the first key of `galaxy_info`, and use
   `michaelrigart.mongodb` in the README's example.
-- [ ] **Step 2:** Galaxy's importer 0.4.45, in scratch, loads the role without an error: name `mongodb`,
+- [x] **Step 2:** Galaxy's importer 0.4.45, in scratch, loads the role without an error: name `mongodb`,
   namespace `michaelrigart`. `MichaelRigart.` appears nowhere in `README.md`, `meta` or `tests`.
-- [ ] **Step 3:** `tests/lint.sh` passes.
-- [ ] **Step 4:** Commit: `Publish under the michaelrigart namespace`
+- [x] **Step 3:** `tests/lint.sh` passes.
+- [x] **Step 4:** Commit: `Publish under the michaelrigart namespace`
 
 ## Task 4: Ready for review
 
 **Depends on:** Tasks 1 to 3
 
-- [ ] **Step 1:** Compare the shared files with aliases again. If they changed there, copy them again,
+- [x] **Step 1:** Compare the shared files with aliases again. If they changed there, copy them again,
   repeat the checks of Task 1 and commit.
-- [ ] **Step 2:** The final review and the pre-merge review follow right after, on that commit.
+- [x] **Step 2:** The final review and the pre-merge review follow right after, on that commit.
 
 ## Task 5: The pull request
 
