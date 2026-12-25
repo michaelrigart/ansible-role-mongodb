@@ -17,7 +17,8 @@ if [[ $image == debian:* ]]; then
 fi
 
 docker build --quiet "${build[@]}" --tag "$tag" "$role/tests"
-container=$(docker run --detach "${options[@]}" --volume "$role:/role:ro" "$tag")
+container=$(docker run --detach --name "${tag/:/-}-$$" "${options[@]}" \
+  --volume "$role:/role:ro" "$tag")
 trap 'docker rm --force "$container" >/dev/null' EXIT
 
 docker exec "$container" timeout 60 bash -c '
@@ -26,6 +27,12 @@ docker exec "$container" timeout 60 bash -c '
 ' || {
   docker logs "$container"
   echo "FAILED: systemd does not start in $image" >&2
+  exit 1
+}
+docker exec "$container" bash -c '
+  /opt/ansible/bin/pip freeze | grep -xF "$(grep "^ansible-core==" /role/tests/requirements.txt)"
+' || {
+  echo "FAILED: the container does not have the pinned ansible-core" >&2
   exit 1
 }
 docker exec "$container" /role/tests/cases.sh
