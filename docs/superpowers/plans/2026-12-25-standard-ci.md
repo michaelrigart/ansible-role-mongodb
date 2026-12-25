@@ -21,7 +21,8 @@ and 2; its merge does.
   `tests/requirements.txt` also holds `ansible==14.7.0`, as the spec allows.
 - The container installs `ansible` from that file, but takes any `ansible-core` 2.21.x from 2.21.7 on.
   With the file as pip's constraints it gets the pinned one.
-- The container gets a name with `mongodb` in it, because other roles are tested on the same machine.
+- The container gets a name with `mongodb` in it, so that a local run can be told apart from those of
+  other roles.
 - `tests/test.yml` is the only YAML file in `tests/`, and it is a playbook. Nothing moves.
 
 ## Global constraints
@@ -32,7 +33,8 @@ and 2; its merge does.
   `cryptography==50.0.2`. No other dependency.
 - `tasks`, `handlers`, `templates`, `defaults`, `files` and `vars` do not change.
 - Nothing here pushes a tag, and only this repository is touched.
-- One test container at a time.
+- No test container runs on this machine: Michael asked on 2026-12-25 to leave the role tests to GitHub.
+  Locally only checks without a container run.
 
 ## Task 1: The shared files and pins
 
@@ -59,12 +61,11 @@ and 2; its merge does.
 
 - [ ] **Step 1:** In the Dockerfile, install with `pip install -c /requirements.txt ansible`. In
   `run.sh`, start the container with `--name "${tag/:/-}-$$"`.
-- [ ] **Step 2:** `tests/run.sh ubuntu:24.04` ends with `passed 13/13 cases`, and `tests/run.sh debian:13`
-  with `passed 12/12 cases`. Both exit 0 and leave no container behind. In both images
-  `/opt/ansible/bin/pip list` shows `ansible` 14.7.0 and `ansible-core` 2.21.7.
-- [ ] **Step 3:** Expect a wrong name in the first check of case 1 in `cases.sh`: `run.sh` exits non-zero
-  with `FAILED case 1: refused settings`. Restore it.
-- [ ] **Step 4:** Commit: `Test with the pinned ansible-core in a named container`
+- [ ] **Step 2:** `bash -n` accepts both scripts in `tests/`, and the name that `run.sh` builds for
+  `ubuntu:24.04` and `debian:13` is a valid container name. In an empty environment
+  `uv pip install --dry-run -c tests/requirements.txt ansible` picks `ansible` 14.7.0 and `ansible-core`
+  2.21.7. The containers themselves are checked in Task 5.
+- [ ] **Step 3:** Commit: `Test with the pinned ansible-core in a named container`
 
 ## Task 3: Metadata and README
 
@@ -92,8 +93,13 @@ and 2; its merge does.
 **Depends on:** Task 4 and the approval of the pre-merge review
 
 - [ ] **Step 1:** Push the branch and open the PR with the table below and a link to the spec. `lint`,
-  both `role` jobs and `ci` are green, and `publish` is skipped.
-- [ ] **Step 2:** The PR stays on hold until the `publish` job of `v1.0.0` in aliases is green and the
+  both `role` jobs and `ci` are green, and `publish` is skipped. The log of the Ubuntu job ends with
+  `passed 13/13 cases`, that of Debian with `passed 12/12 cases`. The PR says that the role tests ran on
+  GitHub only.
+- [ ] **Step 2:** Push one commit that expects a wrong name in the first check of case 1 in `cases.sh`.
+  Both `role` jobs fail with `FAILED case 1: refused settings`, and `ci` is red, not skipped. Then put the
+  branch back on the reviewed head with `--force-with-lease`, and wait for green.
+- [ ] **Step 3:** The PR stays on hold until the `publish` job of `v1.0.0` in aliases is green and the
   shared files equal those on its `main`.
 
 ## Old and new
