@@ -44,9 +44,12 @@ and 2; its merge does.
 - [ ] **Step 1:** Copy the three files from aliases and set the four pins. `git hash-object` prints the
   same ids as in aliases, and `tests/lint.sh` is executable.
 - [ ] **Step 2:** In an environment with exactly these pins, `tests/lint.sh` exits 0 with
-  `Profile 'production' was required, and it passed`. With a task without a name in `tests/test.yml`,
-  and with a second playbook that has an unknown play key, it exits non-zero. Restore both.
-- [ ] **Step 3:** Commit: `Run the standard CI and publish from a version tag`
+  `Profile 'production' was required, and it passed`. With a task without a name in `tests/test.yml` it
+  exits non-zero. Restore that.
+- [ ] **Step 3:** Put a stand-in `ansible-lint` that exits 0 first on the `PATH`, so that only the syntax
+  check can fail. As it is, `tests/lint.sh` exits 0. With an unknown play key in a second playbook
+  `tests/broken.yml` it exits non-zero and names that file. Remove both.
+- [ ] **Step 4:** Commit: `Run the standard CI and publish from a version tag`
 
 ## Task 2: The container
 
@@ -76,15 +79,21 @@ and 2; its merge does.
 - [ ] **Step 3:** `tests/lint.sh` passes.
 - [ ] **Step 4:** Commit: `Publish under the michaelrigart namespace`
 
-## Task 4: The pull request
+## Task 4: Ready for review
 
-**Depends on:** Tasks 1 to 3, the final review and the pre-merge review
+**Depends on:** Tasks 1 to 3
 
-- [ ] **Step 1:** Right before the pre-merge review, compare the shared files with aliases again. If they
-  changed there, copy them again first.
-- [ ] **Step 2:** Push the branch and open the PR with the table below and a link to the spec. `lint`,
+- [ ] **Step 1:** Compare the shared files with aliases again. If they changed there, copy them again,
+  repeat the checks of Task 1 and commit.
+- [ ] **Step 2:** The final review and the pre-merge review follow right after, on that commit.
+
+## Task 5: The pull request
+
+**Depends on:** Task 4 and the approval of the pre-merge review
+
+- [ ] **Step 1:** Push the branch and open the PR with the table below and a link to the spec. `lint`,
   both `role` jobs and `ci` are green, and `publish` is skipped.
-- [ ] **Step 3:** The PR stays on hold until the `publish` job of `v1.0.0` in aliases is green and the
+- [ ] **Step 2:** The PR stays on hold until the `publish` job of `v1.0.0` in aliases is green and the
   shared files equal those on its `main`.
 
 ## Old and new
