@@ -16,6 +16,18 @@ if [[ $image == debian:* ]]; then
   build+=(--platform linux/amd64)
 fi
 
+lint=$(cd "$role" && ANSIBLE_DEPRECATION_WARNINGS=true \
+  ansible-lint --strict --offline --config-file /dev/null 2>&1) || {
+  echo "$lint"
+  echo "FAILED: the default lint rules find a problem" >&2
+  exit 1
+}
+echo "$lint"
+if grep -Ei 'deprecat(ion ?warning|ed\])' <<<"$lint"; then
+  echo "FAILED: a deprecation warning" >&2
+  exit 1
+fi
+
 docker build --quiet "${build[@]}" --tag "$tag" "$role/tests"
 container=$(docker run --detach --name "${tag/:/-}-$$" "${options[@]}" \
   --volume "$role:/role:ro" "$tag")

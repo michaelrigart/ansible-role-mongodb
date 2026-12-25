@@ -21,6 +21,9 @@ and 2; its merge does.
   `tests/requirements.txt` also holds `ansible==14.7.0`, as the spec allows.
 - The container installs `ansible` from that file, but takes any `ansible-core` 2.21.x from 2.21.7 on.
   With the file as pip's constraints it gets the pinned one, and `run.sh` checks that it did.
+- The old CI ran `ansible-lint` without a profile. `production` switches off five rules that ran until
+  then, so `tests/run.sh` still runs the old command
+  ([decision 2 of the spec](https://github.com/michaelrigart/ansible-role-aliases/blob/d231b8c/docs/superpowers/specs/2026-12-25-standard-ci-design.md)).
 - The container gets a name with `mongodb` in it, so that a local run can be told apart from those of
   other roles.
 - `tests/test.yml` is the only YAML file in `tests/`, and it is a playbook. Nothing moves.
@@ -106,13 +109,33 @@ and 2; its merge does.
 - [ ] **Step 3:** The PR stays on hold until the `publish` job of `v1.0.0` in aliases is green and the
   shared files equal those on its `main`.
 
+## Task 6: The rules that `production` leaves out
+
+Added after Task 5 had started, because decision 2 of the spec came later. Its commit needs a new review
+before the merge.
+
+**Depends on:** Task 2 (`tests/run.sh`)
+
+**Files:** modify `tests/run.sh`
+
+- [x] **Step 1:** Before it builds the image, `run.sh` runs
+  `ansible-lint --strict --offline --config-file /dev/null` in the role's root, with
+  `ANSIBLE_DEPRECATION_WARNINGS=true`. A finding fails it, and so does a match of the pattern that
+  `tests/lint.sh` uses for deprecation warnings.
+- [x] **Step 2:** With an unknown option for `ansible.builtin.apt` in `tasks/package.yml`, `tests/lint.sh`
+  passes and `tests/run.sh debian:13` fails with `FAILED: the default lint rules find a problem`. With a
+  stand-in `ansible-lint` that prints `[DEPRECATION WARNING]: x` and exits 0, `run.sh` fails with
+  `FAILED: a deprecation warning`. Neither run starts a container. Restore both.
+- [x] **Step 3:** Commit: `Keep the lint rules that the production profile leaves out`
+
 ## Old and new
 
 | Today | Where it runs now |
 |---|---|
 | Syntax check of `tests/test.yml` | `tests/lint.sh`, for every playbook in `tests/` |
 | `ansible-lint --offline --strict` | the same, set in `.ansible-lint`, and the profile `production` is now required |
-| No deprecation warning in either | the same, also for the other forms of that warning |
+| The rules `args`, `complexity`, `event-query`, `loop-var-prefix` and `run-once`, which `production` leaves out | the old command, in `tests/run.sh` for each image |
+| No deprecation warning in any of these | the same, also for the other forms of that warning |
 | `tests/run.sh` in `ubuntu:24.04`, 13 cases | the same script and cases, in the job `role` |
 | `tests/run.sh` in `debian:13`, 12 cases | the same script and cases, in the job `role` |
 | No deprecation warning in any run of the role | the same, in `tests/cases.sh` |
