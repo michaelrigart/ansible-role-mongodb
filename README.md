@@ -56,7 +56,7 @@ Keep the password in a vault:
 - hosts: servers
   become: true
   roles:
-    - role: MichaelRigart.mongodb
+    - role: michaelrigart.mongodb
       vars:
         mongodb_admin_user:
           username: root

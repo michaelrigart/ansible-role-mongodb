@@ -1,5 +1,6 @@
 ---
 galaxy_info:
+  namespace: michaelrigart
   role_name: mongodb
   author: Michaël Rigart
   description: An ansible role for installing and configuring mongodb
